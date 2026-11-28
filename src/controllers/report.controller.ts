@@ -18,7 +18,7 @@ export class ReportController {
         return;
       }
 
-      const result = await ReportService.createReport(req.user.id, req.body);
+      const result = await ReportService.createReport(req.user.id, req.body, req.ip);
       res.status(201).json({
         success: true,
         message: "Report submitted successfully",
@@ -124,6 +124,7 @@ export class ReportController {
         id,
         req.user.id,
         req.body,
+        req.ip,
       );
       res.json({
         success: true,
@@ -148,7 +149,7 @@ export class ReportController {
         return;
       }
       const { id } = req.params;
-      await ReportService.deleteReport(id, req.user.id);
+      await ReportService.deleteReport(id, req.user.id, req.ip);
       res.json({
         success: true,
         message: "Report deleted successfully",

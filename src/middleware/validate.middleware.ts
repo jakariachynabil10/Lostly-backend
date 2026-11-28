@@ -1,8 +1,8 @@
 import { Request, Response, NextFunction } from "express";
-import { AnyZodObject, ZodError } from "zod";
+import { ZodError, ZodTypeAny } from "zod";
 
 export const validateRequest = (
-  schema: AnyZodObject,
+  schema: ZodTypeAny,
   source: "body" | "query" | "params" = "body"
 ) => {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {

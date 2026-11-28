@@ -9,6 +9,7 @@ import {
 import { AppError } from "../middleware/error.middleware";
 import { MatchingService } from "./matching.service";
 import { NotificationService } from "./notification.service";
+import { AuditService } from "./audit.service";
 
 export interface CreateReportDTO {
   type: ReportType;
@@ -39,7 +40,7 @@ export interface UpdateReportDTO {
 }
 
 export class ReportService {
-  static async createReport(userId: string, data: CreateReportDTO) {
+  static async createReport(userId: string, data: CreateReportDTO, ip?: string) {
     const category = await prisma.category.findUnique({
       where: { id: data.categoryId },
     });
@@ -76,6 +77,15 @@ export class ReportService {
 
     // Run matching engine asynchronously or synchronously
     const matches = await MatchingService.runMatchingForReport(report.id);
+    await AuditService.logSafely({
+      actorId: userId,
+      action: "REPORT_CREATED",
+      targetType: "REPORT",
+      targetId: report.id,
+      description: "Report created",
+      metadata: { type: report.type, categoryId: report.categoryId },
+      ip,
+    });
 
     // Notify both lost and found owners for matches of 75% or higher
     for (const match of matches) {
@@ -226,7 +236,7 @@ export class ReportService {
     };
   }
 
-  static async updateReport(id: string, userId: string, data: UpdateReportDTO) {
+  static async updateReport(id: string, userId: string, data: UpdateReportDTO, ip?: string) {
     const existing = await prisma.itemReport.findUnique({
       where: { id },
     });
@@ -284,10 +294,20 @@ export class ReportService {
       await MatchingService.runMatchingForReport(updated.id);
     }
 
+    await AuditService.logSafely({
+      actorId: userId,
+      action: "REPORT_UPDATED",
+      targetType: "REPORT",
+      targetId: updated.id,
+      description: "Report updated",
+      metadata: {},
+      ip,
+    });
+
     return updated;
   }
 
-  static async deleteReport(id: string, userId: string) {
+  static async deleteReport(id: string, userId: string, ip?: string) {
     const existing = await prisma.itemReport.findUnique({
       where: { id },
     });
@@ -306,6 +326,16 @@ export class ReportService {
 
     await prisma.itemReport.delete({
       where: { id },
+    });
+
+    await AuditService.logSafely({
+      actorId: userId,
+      action: "REPORT_DELETED",
+      targetType: "REPORT",
+      targetId: id,
+      description: "Report deleted",
+      metadata: {},
+      ip,
     });
 
     return { success: true };

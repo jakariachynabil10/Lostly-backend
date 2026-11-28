@@ -2,6 +2,7 @@ import { Response, NextFunction } from "express";
 import { AuthenticatedRequest } from "../types";
 import { verifyAccessToken } from "../utils/jwt";
 import { prisma } from "../prisma";
+import { UserRole } from "@prisma/client";
 
 export async function authMiddleware(
   req: AuthenticatedRequest,
@@ -21,30 +22,9 @@ export async function authMiddleware(
 
   const token = authHeader.split(" ")[1];
 
+  let payload;
   try {
-    const payload = verifyAccessToken(token);
-
-    const user = await prisma.user.findUnique({
-      where: { id: payload.userId },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        profileImage: true,
-      },
-    });
-
-    if (!user) {
-      res.status(401).json({
-        success: false,
-        message: "User associated with this token no longer exists",
-        errors: [],
-      });
-      return;
-    }
-
-    req.user = user;
-    next();
+    payload = verifyAccessToken(token);
   } catch (error: any) {
     if (error.name === "TokenExpiredError") {
       res.status(401).json({
@@ -59,7 +39,49 @@ export async function authMiddleware(
       message: "Invalid authentication token",
       errors: [],
     });
+    return;
   }
+
+  let user;
+  try {
+    user = await prisma.user.findUnique({
+      where: { id: payload.userId },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        profileImage: true,
+        role: true,
+        accountStatus: true,
+        trustStatus: true,
+      },
+    });
+  } catch (error) {
+    next(error);
+    return;
+  }
+
+  if (!user) {
+    res.status(401).json({
+      success: false,
+      message: "User associated with this token no longer exists",
+      errors: [],
+    });
+    return;
+  }
+
+  if (user.accountStatus !== "ACTIVE") {
+    res.status(403).json({
+      success: false,
+      code: "ACCOUNT_RESTRICTED",
+      message: "This account is currently unavailable. Please contact support.",
+      errors: [],
+    });
+    return;
+  }
+
+  req.user = user;
+  next();
 }
 
 export async function optionalAuthMiddleware(
@@ -75,8 +97,14 @@ export async function optionalAuthMiddleware(
 
   const token = authHeader.split(" ")[1];
 
+  let payload;
   try {
-    const payload = verifyAccessToken(token);
+    payload = verifyAccessToken(token);
+  } catch {
+    return next();
+  }
+
+  try {
     const user = await prisma.user.findUnique({
       where: { id: payload.userId },
       select: {
@@ -84,14 +112,55 @@ export async function optionalAuthMiddleware(
         email: true,
         name: true,
         profileImage: true,
+        role: true,
+        accountStatus: true,
+        trustStatus: true,
       },
     });
     if (user) {
+      if (user.accountStatus !== "ACTIVE") {
+        res.status(403).json({
+          success: false,
+          code: "ACCOUNT_RESTRICTED",
+          message: "This account is currently unavailable. Please contact support.",
+          errors: [],
+        });
+        return;
+      }
       req.user = user;
     }
-  } catch {
-    // Silently continue for optional auth
+  } catch (error) {
+    next(error);
+    return;
   }
 
   next();
+}
+
+export function requireRole(...roles: UserRole[]) {
+  return (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction,
+  ): void => {
+    if (!req.user) {
+      res.status(401).json({
+        success: false,
+        message: "Unauthorized",
+        errors: [],
+      });
+      return;
+    }
+
+    if (!roles.includes(req.user.role)) {
+      res.status(403).json({
+        success: false,
+        message: "You do not have permission to perform this action",
+        errors: [],
+      });
+      return;
+    }
+
+    next();
+  };
 }

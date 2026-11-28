@@ -8,6 +8,7 @@ import {
 } from "@prisma/client";
 import { AppError } from "../middleware/error.middleware";
 import { NotificationService } from "./notification.service";
+import { AuditService } from "./audit.service";
 
 export interface CreateClaimInput {
   matchId: string;
@@ -245,6 +246,15 @@ export class ClaimService {
       title: "New Ownership Claim Received",
       message: `${match.lostReport.user.name} submitted an ownership claim for the found item "${match.foundReport.itemName}". Please set up verification questions.`,
       link: `/claims/${result.id}`,
+    });
+
+    await AuditService.logSafely({
+      actorId: claimantId,
+      action: "CLAIM_CREATED",
+      targetType: "CLAIM",
+      targetId: result.id,
+      description: "Claim created",
+      metadata: { matchId: match.id },
     });
 
     return result;
@@ -530,6 +540,15 @@ export class ClaimService {
           link: `/claims/${claim.id}`,
         });
 
+        await AuditService.logSafely({
+          actorId: userId,
+          action: "CLAIM_APPROVED",
+          targetType: "CLAIM",
+          targetId: claim.id,
+          description: "Claim approved",
+          metadata: {},
+        });
+
         return updatedClaim;
       }
 
@@ -601,6 +620,15 @@ export class ClaimService {
           link: `/claims/${claim.id}`,
         });
 
+        await AuditService.logSafely({
+          actorId: userId,
+          action: "CLAIM_REJECTED",
+          targetType: "CLAIM",
+          targetId: claim.id,
+          description: "Claim rejected",
+          metadata: {},
+        });
+
         return updatedClaim;
       }
 
@@ -659,6 +687,15 @@ export class ClaimService {
           title: "Claim Cancelled",
           message: `The ownership claim for "${claim.match.foundReport.itemName}" was cancelled by the claimant.`,
           link: `/claims/${claim.id}`,
+        });
+
+        await AuditService.logSafely({
+          actorId: userId,
+          action: "CLAIM_CANCELLED",
+          targetType: "CLAIM",
+          targetId: claim.id,
+          description: "Claim cancelled",
+          metadata: {},
         });
 
         return updatedClaim;
@@ -784,6 +821,15 @@ export class ClaimService {
           title: "Item Returned & Recovery Complete!",
           message: `The finder marked "${claim.match.foundReport.itemName}" as returned. Your recovery is complete!`,
           link: `/claims/${claim.id}`,
+        });
+
+        await AuditService.logSafely({
+          actorId: userId,
+          action: "CLAIM_COMPLETED",
+          targetType: "CLAIM",
+          targetId: claim.id,
+          description: "Claim completed",
+          metadata: {},
         });
 
         // Notify other claimants whose claims were auto-cancelled

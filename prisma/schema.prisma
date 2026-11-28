@@ -45,22 +45,67 @@ enum NotificationType {
   CLAIM_REJECTED
   CLAIM_CANCELLED
   CLAIM_COMPLETED
+  ACCOUNT_STATUS_CHANGED
+}
+
+enum UserRole {
+  USER
+  MODERATOR
+  ADMIN
+}
+
+enum TrustStatus {
+  GOOD
+  POTENTIAL_FRAUD
+  FRAUD
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  BANNED
+  DEACTIVATED
 }
 
 model User {
-  id             String               @id @default(uuid())
-  name           String
-  email          String               @unique
-  password       String
-  profileImage   String?
-  reports        ItemReport[]
-  refreshTokens  RefreshToken[]
-  claimantClaims Claim[]              @relation("ClaimantClaims")
-  finderClaims   Claim[]              @relation("FinderClaims")
-  answers        VerificationAnswer[]
-  notifications  Notification[]
-  createdAt      DateTime             @default(now())
-  updatedAt      DateTime             @updatedAt
+  id                   String               @id @default(uuid())
+  name                 String
+  email                String               @unique
+  password             String
+  profileImage         String?
+  reports              ItemReport[]
+  refreshTokens        RefreshToken[]
+  claimantClaims       Claim[]              @relation("ClaimantClaims")
+  finderClaims         Claim[]              @relation("FinderClaims")
+  answers              VerificationAnswer[]
+  notifications        Notification[]
+  auditLogs            AuditLog[]
+  role                 UserRole             @default(USER)
+  trustScore           Int                  @default(90)
+  trustStatus          TrustStatus          @default(GOOD)
+  accountStatus        AccountStatus        @default(ACTIVE)
+  trustStatusUpdatedAt DateTime?
+  emailVerifiedAt      DateTime?
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  actorId     String?
+  actor       User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action      String
+  targetType  String
+  targetId    String
+  description String
+  metadata    Json     @default("{}")
+  ip          String?
+  createdAt   DateTime @default(now())
+
+  @@index([action])
+  @@index([actorId])
+  @@index([targetType, targetId])
+  @@index([createdAt])
 }
 
 model RefreshToken {

@@ -5,7 +5,7 @@ import { AuthenticatedRequest } from "../types";
 export class AuthController {
   static async register(req: Request, res: Response, next: NextFunction) {
     try {
-      const result = await AuthService.register(req.body);
+      const result = await AuthService.register(req.body, req.ip);
       res.status(201).json({
         success: true,
         message: "Account created successfully",
