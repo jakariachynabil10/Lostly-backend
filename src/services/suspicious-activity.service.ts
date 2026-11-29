@@ -37,12 +37,6 @@ export class SuspiciousActivityService {
     evidence: Prisma.InputJsonObject,
     reportId?: string,
   ) {
-    const cleared = await prisma.suspiciousActivity.findFirst({
-      where: { userId, type, status: SuspiciousActivityStatus.CLEARED },
-      select: { id: true },
-    });
-    if (cleared) return null;
-
     const existing = await prisma.suspiciousActivity.findFirst({
       where: {
         userId,
