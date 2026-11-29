@@ -11,6 +11,7 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:seed": "tsx prisma/seed.ts",
+    "staff:create": "tsx scripts/create-staff.ts",
     "scenario:phase2": "tsx scripts/phase2-scenario.ts"
   },
   "prisma": {

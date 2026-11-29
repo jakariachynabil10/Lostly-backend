@@ -27,6 +27,7 @@ const { tx, prismaMock, notificationMock } = vi.hoisted(() => {
     prismaMock: {
       claim: { findUnique: vi.fn() },
       match: { findUnique: vi.fn() },
+      auditLog: { create: vi.fn() },
       $transaction: vi.fn(
         async (callback: (client: typeof tx) => unknown, _options?: unknown) =>
           callback(tx),
@@ -99,6 +100,7 @@ beforeEach(() => {
   notificationMock.createNotification.mockResolvedValue({
     id: "notification-1",
   });
+  prismaMock.auditLog.create.mockResolvedValue({ id: "audit-1" });
 });
 
 afterEach(() => vi.restoreAllMocks());

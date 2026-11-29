@@ -2,6 +2,14 @@ import { prisma } from "../prisma";
 import { hashPassword, comparePassword } from "../utils/password";
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from "../utils/jwt";
 import { AppError } from "../middleware/error.middleware";
+import { AuditService } from "./audit.service";
+import { UserRole } from "@prisma/client";
+
+export class AuthService {
+  static async register(
+    data: { name: string; email: string; password: string },
+    ip?: string,
+  ) {
 import { EmailVerificationService } from "./email-verification.service";
 
 function normalizeEmail(email: string): string {
@@ -75,12 +83,16 @@ export class AuthService {
         name: data.name.trim(),
         email: normalizedEmail,
         password: hashedPassword,
+        role: UserRole.USER,
       },
       select: {
         id: true,
         name: true,
         email: true,
         profileImage: true,
+        role: true,
+        trustStatus: true,
+        accountStatus: true,
         createdAt: true,
       },
     });
@@ -112,6 +124,17 @@ export class AuthService {
     return this.issueTokenSet(user);
   }
 
+    await AuditService.logSafely({
+      actorId: user.id,
+      action: "USER_REGISTERED",
+      targetType: "USER",
+      targetId: user.id,
+      description: "User registered",
+      metadata: {},
+      ip,
+    });
+
+    return { user, accessToken, refreshToken };
   static async resendVerification(email: string) {
     await EmailVerificationService.resendVerification(email);
     return {
@@ -138,6 +161,19 @@ export class AuthService {
       throw error;
     }
 
+    if (user.accountStatus !== "ACTIVE") {
+      const error: AppError = new Error("This account cannot sign in");
+      error.statusCode = 403;
+      error.responseCode = "ACCOUNT_RESTRICTED";
+      throw error;
+    }
+
+    const accessToken = signAccessToken({ userId: user.id, email: user.email });
+    const refreshToken = signRefreshToken({ userId: user.id, email: user.email });
+
+    // Store refresh token (valid for 7 days)
+    const expiresAt = new Date();
+    expiresAt.setDate(expiresAt.getDate() + 7);
     if (user.emailVerifiedAt === null) {
       try {
         await EmailVerificationService.sendCodeForUser(user.id, user.email);
@@ -153,6 +189,20 @@ export class AuthService {
       throw error;
     }
 
+    return {
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        profileImage: user.profileImage,
+        role: user.role,
+        trustStatus: user.trustStatus,
+        accountStatus: user.accountStatus,
+        createdAt: user.createdAt,
+      },
+      accessToken,
+      refreshToken,
+    };
     return this.issueTokenSet(user);
   }
 
@@ -170,6 +220,33 @@ export class AuthService {
       where: { token: oldToken },
     });
 
+    const user = await prisma.user.findUnique({
+      where: { id: payload.userId },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        profileImage: true,
+        role: true,
+        trustStatus: true,
+        accountStatus: true,
+      },
+    });
+
+    if (!user) {
+      const error: AppError = new Error("User no longer exists");
+      error.statusCode = 401;
+      throw error;
+    }
+
+    if (user.accountStatus !== "ACTIVE") {
+      await prisma.refreshToken.deleteMany({ where: { userId: user.id } });
+      const error: AppError = new Error("This account cannot sign in");
+      error.statusCode = 403;
+      error.responseCode = "ACCOUNT_RESTRICTED";
+      throw error;
+    }
+
     if (!storedToken || storedToken.expiresAt < new Date()) {
       if (storedToken) {
         await prisma.refreshToken.delete({ where: { id: storedToken.id } });
@@ -183,6 +260,25 @@ export class AuthService {
       where: { id: storedToken.id },
     });
 
+    const newAccessToken = signAccessToken({ userId: user.id, email: user.email });
+    const newRefreshToken = signRefreshToken({ userId: user.id, email: user.email });
+
+    const expiresAt = new Date();
+    expiresAt.setDate(expiresAt.getDate() + 7);
+
+    await prisma.refreshToken.create({
+      data: {
+        token: newRefreshToken,
+        userId: user.id,
+        expiresAt,
+      },
+    });
+
+    return {
+      user,
+      accessToken: newAccessToken,
+      refreshToken: newRefreshToken,
+    };
     const user = await prisma.user.findUnique({
       where: { id: payload.userId },
       select: { id: true, email: true, name: true, profileImage: true, createdAt: true },
@@ -214,6 +310,9 @@ export class AuthService {
         name: true,
         email: true,
         profileImage: true,
+        role: true,
+        trustStatus: true,
+        accountStatus: true,
         createdAt: true,
         _count: {
           select: {
@@ -244,6 +343,9 @@ export class AuthService {
         name: true,
         email: true,
         profileImage: true,
+        role: true,
+        trustStatus: true,
+        accountStatus: true,
         createdAt: true,
       },
     });

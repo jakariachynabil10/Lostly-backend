@@ -3,6 +3,7 @@ import { Request, Response, NextFunction } from "express";
 export interface AppError extends Error {
   statusCode?: number;
   code?: string;
+  responseCode?: string;
   errors?: any;
   retryAfterSeconds?: number;
 }
@@ -62,6 +63,9 @@ export function errorHandler(
   } = {
     success: false,
     message,
+    ...(err.responseCode && statusCode < 500
+      ? { code: err.responseCode }
+      : {}),
     errors: Array.isArray(err.errors) ? err.errors : [],
   };
   if (
