@@ -7,8 +7,7 @@ ALTER TABLE "User"
   ADD COLUMN "trustScore" INTEGER NOT NULL DEFAULT 90,
   ADD COLUMN "trustStatus" "TrustStatus" NOT NULL DEFAULT 'GOOD',
   ADD COLUMN "accountStatus" "AccountStatus" NOT NULL DEFAULT 'ACTIVE',
-  ADD COLUMN "trustStatusUpdatedAt" TIMESTAMP(3),
-  ADD COLUMN "emailVerifiedAt" TIMESTAMP(3);
+  ADD COLUMN "trustStatusUpdatedAt" TIMESTAMP(3);
 
 UPDATE "User"
 SET "role" = 'USER',

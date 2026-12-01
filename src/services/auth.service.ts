@@ -4,12 +4,6 @@ import { signAccessToken, signRefreshToken, verifyRefreshToken } from "../utils/
 import { AppError } from "../middleware/error.middleware";
 import { AuditService } from "./audit.service";
 import { UserRole } from "@prisma/client";
-
-export class AuthService {
-  static async register(
-    data: { name: string; email: string; password: string },
-    ip?: string,
-  ) {
 import { EmailVerificationService } from "./email-verification.service";
 
 function normalizeEmail(email: string): string {
@@ -45,7 +39,10 @@ export class AuthService {
     };
   }
 
-  static async register(data: { name: string; email: string; password: string }) {
+  static async register(
+    data: { name: string; email: string; password: string },
+    ip?: string,
+  ) {
     const normalizedEmail = normalizeEmail(data.email);
     const existing = await prisma.user.findUnique({
       where: { email: normalizedEmail },
@@ -99,9 +96,13 @@ export class AuthService {
 
     try {
       await EmailVerificationService.sendCodeForUser(createdUser.id, createdUser.email);
-    } catch (error: any) {
+    } catch (error) {
       await prisma.user.delete({ where: { id: createdUser.id } });
-      if (error?.statusCode === 503) {
+      if (
+        error instanceof Error &&
+        "statusCode" in error &&
+        error.statusCode === 503
+      ) {
         const deliveryError: AppError = new Error(
           "Email delivery is unavailable. Please try again later.",
         );
@@ -111,6 +112,16 @@ export class AuthService {
       }
       throw error;
     }
+
+    await AuditService.logSafely({
+      actorId: createdUser.id,
+      action: "USER_REGISTERED",
+      targetType: "USER",
+      targetId: createdUser.id,
+      description: "User registered",
+      metadata: {},
+      ip,
+    });
 
     return { email: createdUser.email, requiresVerification: true };
   }
@@ -168,17 +179,15 @@ export class AuthService {
       throw error;
     }
 
-    const accessToken = signAccessToken({ userId: user.id, email: user.email });
-    const refreshToken = signRefreshToken({ userId: user.id, email: user.email });
-
-    // Store refresh token (valid for 7 days)
-    const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + 7);
     if (user.emailVerifiedAt === null) {
       try {
         await EmailVerificationService.sendCodeForUser(user.id, user.email);
       } catch (error) {
-        if ((error as AppError).statusCode !== 429) {
+        if (
+          !(error instanceof Error) ||
+          !("statusCode" in error) ||
+          error.statusCode !== 429
+        ) {
           throw error;
         }
       }
@@ -189,21 +198,16 @@ export class AuthService {
       throw error;
     }
 
+    const tokenSet = await this.issueTokenSet(user);
     return {
+      ...tokenSet,
       user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        profileImage: user.profileImage,
+        ...tokenSet.user,
         role: user.role,
         trustStatus: user.trustStatus,
         accountStatus: user.accountStatus,
-        createdAt: user.createdAt,
       },
-      accessToken,
-      refreshToken,
     };
-    return this.issueTokenSet(user);
   }
 
   static async refreshToken(oldToken: string) {
@@ -279,19 +283,7 @@ export class AuthService {
       accessToken: newAccessToken,
       refreshToken: newRefreshToken,
     };
-    const user = await prisma.user.findUnique({
-      where: { id: payload.userId },
-      select: { id: true, email: true, name: true, profileImage: true, createdAt: true },
-    });
-
-    if (!user) {
-      const error: AppError = new Error("User no longer exists");
-      error.statusCode = 401;
-      throw error;
-    }
-
-    return this.issueTokenSet(user);
-  }
+   }
 
   static async logout(token?: string) {
     if (token) {

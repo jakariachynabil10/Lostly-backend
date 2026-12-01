@@ -43,6 +43,15 @@ export interface UpdateReportDTO {
 
 export class ReportService {
   static async createReport(userId: string, data: CreateReportDTO, ip?: string) {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { trustStatus: true },
+    });
+    if (user?.trustStatus === "FRAUD") {
+      const error: AppError = new Error("Restricted accounts cannot create reports");
+      error.statusCode = 403;
+      throw error;
+    }
     const category = await prisma.category.findUnique({
       where: { id: data.categoryId },
     });

@@ -44,6 +44,7 @@ const user = {
   email: "test@example.com",
   password: "hashed-password",
   profileImage: null,
+  accountStatus: "ACTIVE" as const,
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
   emailVerifiedAt: null as Date | null,
 };

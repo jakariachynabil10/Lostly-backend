@@ -9,16 +9,19 @@ import {
 import { AppError } from "../middleware/error.middleware";
 import { NotificationService } from "./notification.service";
 import { AuditService } from "./audit.service";
+import { TrustService } from "./trust.service";
+import { SuspiciousActivityService } from "./suspicious-activity.service";
 
 export interface CreateClaimInput {
   matchId: string;
 }
 
-export type ClaimAction = "approve"  | "reject" | "cancel" | "complete";
+export type ClaimAction = "approve" | "reject" | "cancel" | "complete" | "flag";
 
 export interface ClaimActionInput {
   action: ClaimAction;
   reviewNotes?: string;
+  reason?: string;
 }
 
 export interface ClaimQueryOptions {
@@ -28,7 +31,29 @@ export interface ClaimQueryOptions {
   limit?: number;
 }
 
+function isPrismaJsonObject(
+  value: Prisma.JsonValue,
+): value is Prisma.JsonObject {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 export class ClaimService {
+  private static omitReviewNotes<T extends object>(
+    claim: T,
+  ): Omit<T, "reviewNotes"> {
+    const { reviewNotes: _reviewNotes, ...publicClaim } =
+      claim as T & { reviewNotes?: unknown };
+    return publicClaim;
+  }
+
+  private static async trustSafely(operation: () => Promise<unknown>) {
+    try {
+      await operation();
+    } catch (error) {
+      console.warn("[ClaimService] Trust/detection hook failed:", error);
+    }
+  }
+
   private static async notifySafely(
     params: Parameters<typeof NotificationService.createNotification>[0],
   ) {
@@ -124,6 +149,15 @@ export class ClaimService {
    * Create a new claim against a match
    */
   static async createClaim(claimantId: string, input: CreateClaimInput) {
+    const claimant = await prisma.user.findUnique({
+      where: { id: claimantId },
+      select: { trustStatus: true },
+    });
+    if (claimant?.trustStatus === "FRAUD") {
+      const err: AppError = new Error("Restricted accounts cannot create claims");
+      err.statusCode = 403;
+      throw err;
+    }
     // 1. Fetch match and its reports
     const match = await prisma.match.findUnique({
       where: { id: input.matchId },
@@ -259,7 +293,15 @@ export class ClaimService {
       metadata: { matchId: match.id },
     });
 
-    return result;
+    await this.trustSafely(() =>
+      SuspiciousActivityService.afterClaimCreated(
+        claimantId,
+        result.id,
+        match.foundReportId,
+      ),
+    );
+
+    return this.omitReviewNotes(result);
   }
 
   /**
@@ -330,7 +372,7 @@ export class ClaimService {
     ]);
 
     return {
-      claims,
+      claims: claims.map((claim) => this.omitReviewNotes(claim)),
       total,
       page,
       limit,
@@ -402,8 +444,9 @@ export class ClaimService {
       claim.status === ClaimStatus.APPROVED ||
       claim.status === ClaimStatus.COMPLETED;
 
+    const publicClaim = this.omitReviewNotes(claim);
     return {
-      ...claim,
+      ...publicClaim,
       userRole: isClaimant ? ("claimant" as const) : ("finder" as const),
       claimant: {
         id: claim.claimant.id,
@@ -458,6 +501,75 @@ export class ClaimService {
     const { action, reviewNotes } = input;
 
     switch (action) {
+      case "flag": {
+        if (!input.reason?.trim()) {
+          const err: AppError = new Error("A flag reason is required");
+          err.statusCode = 400;
+          throw err;
+        }
+        const reportedUserId =
+          isClaimant ? claim.finderId : claim.claimantId;
+        await prisma.$transaction(async (tx) => {
+          const existing = await tx.suspiciousActivity.findFirst({
+            where: {
+              userId: reportedUserId,
+              type: "CLAIM_FLAGGED",
+              status: { in: ["OPEN", "UNDER_REVIEW"] },
+            },
+          });
+          const evidence: Prisma.InputJsonObject = {
+            count: 1,
+            claimIds: [claim.id],
+            window: "single event",
+          };
+          if (existing) {
+            const previous = isPrismaJsonObject(existing.evidence)
+              ? existing.evidence
+              : {};
+            const previousClaimIds = Array.isArray(previous.claimIds)
+              ? previous.claimIds.filter(
+                  (id): id is string => typeof id === "string",
+                )
+              : [];
+            const claimIds = [...new Set([...previousClaimIds, claim.id])];
+            const previousCount =
+              typeof previous.count === "number" ? previous.count : 0;
+            await tx.suspiciousActivity.update({
+              where: { id: existing.id },
+              data: {
+                description: "A claim participant flagged this claim.",
+                evidence: {
+                  ...previous,
+                  count:
+                    previousCount +
+                    Number(!previousClaimIds.includes(claim.id)),
+                  claimIds,
+                  window: "single event",
+                },
+              },
+            });
+          } else {
+            await tx.suspiciousActivity.create({
+              data: {
+                userId: reportedUserId,
+                type: "CLAIM_FLAGGED",
+                riskLevel: "MEDIUM",
+                description: "A claim participant flagged this claim.",
+                evidence,
+              },
+            });
+          }
+          await AuditService.log({
+            actorId: userId,
+            action: "CLAIM_FLAGGED",
+            targetType: "CLAIM",
+            targetId: claim.id,
+            description: input.reason!.trim(),
+            metadata: { reportedUserId },
+          }, tx);
+        });
+        return this.omitReviewNotes(claim);
+      }
       case "approve": {
         // Only finder can approve
         if (!isFinder) {
@@ -551,7 +663,15 @@ export class ClaimService {
           metadata: {},
         });
 
-        return updatedClaim;
+        await this.trustSafely(() =>
+          SuspiciousActivityService.afterClaimCreated(
+            claim.claimantId,
+            claim.id,
+            claim.match.foundReportId,
+          ),
+        );
+
+        return this.omitReviewNotes(updatedClaim);
       }
 
       case "reject": {
@@ -631,7 +751,35 @@ export class ClaimService {
           metadata: {},
         });
 
-        return updatedClaim;
+        await this.trustSafely(async () => {
+          const [finder, rejectedAnswer] = await Promise.all([
+            prisma.user.findUnique({
+              where: { id: claim.finderId },
+              select: { trustStatus: true },
+            }),
+            prisma.verificationAnswer.findFirst({
+              where: {
+                question: { claimId: claim.id },
+                reviewStatus: VerificationReviewStatus.REJECTED,
+              },
+              select: { id: true },
+            }),
+          ]);
+          await TrustService.applyEvent(
+            claim.claimantId,
+            rejectedAnswer
+              ? "CLAIM_REJECTED_AFTER_FAILED_VERIFICATION"
+              : "CLAIM_REJECTED_OTHER",
+            {
+              claimId: claim.id,
+              rejectionWasFailedVerification: Boolean(rejectedAnswer),
+              finderStatus: finder?.trustStatus,
+            },
+          );
+          await SuspiciousActivityService.afterClaimRejected(claim.claimantId);
+        });
+
+        return this.omitReviewNotes(updatedClaim);
       }
 
       case "cancel": {
@@ -700,7 +848,15 @@ export class ClaimService {
           metadata: {},
         });
 
-        return updatedClaim;
+        await this.trustSafely(() =>
+          SuspiciousActivityService.afterClaimCreated(
+            claim.claimantId,
+            claim.id,
+            claim.match.foundReportId,
+          ),
+        );
+
+        return this.omitReviewNotes(updatedClaim);
       }
 
       case "complete": {
@@ -811,7 +967,7 @@ export class ClaimService {
             }
 
             return {
-              completedClaim: completed,
+              completedClaim: this.omitReviewNotes(completed),
               otherCancelledClaims: otherClaims,
             };
           });
@@ -832,6 +988,19 @@ export class ClaimService {
           targetId: claim.id,
           description: "Claim completed",
           metadata: {},
+        });
+
+        await this.trustSafely(async () => {
+          await TrustService.applyEvent(
+            claim.finderId,
+            "CLAIM_COMPLETED_AS_FINDER",
+            { claimId: claim.id },
+          );
+          await TrustService.applyEvent(
+            claim.claimantId,
+            "CLAIM_COMPLETED_AS_CLAIMANT",
+            { claimId: claim.id },
+          );
         });
 
         // Notify other claimants whose claims were auto-cancelled

@@ -16,7 +16,51 @@ const secretVariables = [
   "JWT_REFRESH_SECRET",
 ] as const;
 
+export type EmailProvider = "resend" | "smtp" | "console" | "none";
+
+function isConfigured(value: string | undefined): boolean {
+  return Boolean(value?.trim());
+}
+
+export function resolveEmailProvider(
+  env: NodeJS.ProcessEnv,
+): EmailProvider {
+  const configuredProvider = env.EMAIL_PROVIDER?.trim().toLowerCase();
+  if (configuredProvider === "resend" || configuredProvider === "smtp") {
+    return configuredProvider;
+  }
+  if (configuredProvider === "console") {
+    return env.NODE_ENV === "development" ? "console" : "none";
+  }
+  if (
+    isConfigured(env.SMTP_HOST) &&
+    isConfigured(env.SMTP_USER) &&
+    isConfigured(env.SMTP_PASS)
+  ) {
+    return "smtp";
+  }
+  if (isConfigured(env.RESEND_API_KEY)) {
+    return "resend";
+  }
+  return env.NODE_ENV === "development" ? "console" : "none";
+}
+
 export function validateEnvironment(env: NodeJS.ProcessEnv = process.env): void {
+  const smtpVariables = ["SMTP_HOST", "SMTP_USER", "SMTP_PASS"] as const;
+  const hasAnySmtpSetting = [
+    ...smtpVariables,
+    "SMTP_PORT",
+    "SMTP_SECURE",
+  ].some((variable) => isConfigured(env[variable]));
+  const missingSmtpVariables = smtpVariables.filter(
+    (variable) => !isConfigured(env[variable]),
+  );
+  if (hasAnySmtpSetting && missingSmtpVariables.length > 0) {
+    console.warn(
+      `Warning: SMTP is partially configured; missing ${missingSmtpVariables.join(", ")}.`,
+    );
+  }
+
   for (const variable of requiredVariables) {
     if (!env[variable]?.trim()) {
       throw new Error(`${variable} is required`);
@@ -64,6 +108,14 @@ export const ENV = {
   JWT_REFRESH_EXPIRES_IN: process.env.JWT_REFRESH_EXPIRES_IN || "7d",
   FRONTEND_URL: process.env.FRONTEND_URL || "http://localhost:3000",
   EMAIL_CODE_SECRET: process.env.EMAIL_CODE_SECRET || "",
+  EMAIL_PROVIDER: process.env.EMAIL_PROVIDER || "",
+  EMAIL_FROM: process.env.EMAIL_FROM || "",
+  RESEND_API_KEY: process.env.RESEND_API_KEY || "",
+  SMTP_HOST: process.env.SMTP_HOST || "",
+  SMTP_PORT: Number.parseInt(process.env.SMTP_PORT || "587", 10),
+  SMTP_SECURE: process.env.SMTP_SECURE === "true",
+  SMTP_USER: process.env.SMTP_USER || "",
+  SMTP_PASS: process.env.SMTP_PASS || "",
   CLOUDINARY_CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME || "",
   CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY || "",
   CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET || "",

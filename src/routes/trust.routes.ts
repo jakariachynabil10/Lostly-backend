@@ -1,0 +1,91 @@
+import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
+import { UserRole } from "@prisma/client";
+import { authMiddleware, requireRole } from "../middleware/auth.middleware";
+import { validateRequest } from "../middleware/validate.middleware";
+import { TrustController } from "../controllers/trust.controller";
+import {
+  adminTrustReviewSchema,
+  adminTrustStatusSchema,
+  reportUserSchema,
+  reportUserParamsSchema,
+  suspiciousActivityParamsSchema,
+  suspiciousActivityQuerySchema,
+  suspiciousActivityReviewSchema,
+  trustHistoryQuerySchema,
+  trustUserParamsSchema,
+} from "../validators/trust.validator";
+
+const router = Router();
+const reportLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+});
+
+router.get("/trust/me", authMiddleware, TrustController.getMe);
+router.get(
+  "/trust/:userId/history",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(trustUserParamsSchema, "params"),
+  validateRequest(trustHistoryQuerySchema, "query"),
+  TrustController.getHistory,
+);
+router.get(
+  "/trust/:userId",
+  authMiddleware,
+  validateRequest(trustUserParamsSchema, "params"),
+  TrustController.getUser,
+);
+
+router.post(
+  "/users/:id/report",
+  authMiddleware,
+  reportLimiter,
+  validateRequest(reportUserParamsSchema, "params"),
+  validateRequest(reportUserSchema),
+  TrustController.reportUser,
+);
+
+router.get(
+  "/staff/suspicious-activities",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(suspiciousActivityQuerySchema, "query"),
+  TrustController.listActivities,
+);
+router.get(
+  "/staff/suspicious-activities/:id",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(suspiciousActivityParamsSchema, "params"),
+  TrustController.getActivity,
+);
+router.post(
+  "/staff/suspicious-activities/:id/review",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(suspiciousActivityParamsSchema, "params"),
+  validateRequest(suspiciousActivityReviewSchema),
+  TrustController.reviewActivity,
+);
+
+router.post(
+  "/admin/trust/review",
+  authMiddleware,
+  requireRole(UserRole.ADMIN),
+  validateRequest(adminTrustReviewSchema),
+  TrustController.adminReview,
+);
+router.patch(
+  "/admin/trust/:userId",
+  authMiddleware,
+  requireRole(UserRole.ADMIN),
+  validateRequest(trustUserParamsSchema, "params"),
+  validateRequest(adminTrustStatusSchema),
+  TrustController.adminSetStatus,
+);
+
+export default router;

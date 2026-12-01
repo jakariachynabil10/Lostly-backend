@@ -46,6 +46,8 @@ enum NotificationType {
   CLAIM_CANCELLED
   CLAIM_COMPLETED
   ACCOUNT_STATUS_CHANGED
+  STAFF_REVIEW_NEEDED
+  TRUST_REVIEW_RESOLVED
 }
 
 enum UserRole {
@@ -67,6 +69,32 @@ enum AccountStatus {
   DEACTIVATED
 }
 
+enum SuspiciousActivityRisk {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum SuspiciousActivityStatus {
+  OPEN
+  UNDER_REVIEW
+  CLEARED
+  ESCALATED
+  CONFIRMED
+  DISMISSED
+}
+
+enum SuspiciousActivityType {
+  CLAIM_BURST
+  REPEATED_REJECTIONS
+  REPEATED_FAILED_VERIFICATION
+  NEW_ACCOUNT_CLAIMS
+  MULTIPLE_CLAIMS_ON_ITEM
+  USER_REPORTED
+  CLAIM_FLAGGED
+  SCORE_THRESHOLD
+}
+
 model User {
   id                   String               @id @default(uuid())
   name                 String
@@ -80,6 +108,12 @@ model User {
   answers              VerificationAnswer[]
   notifications        Notification[]
   auditLogs            AuditLog[]
+  emailCodes           EmailVerificationCode[]
+  trustHistory         UserTrustHistory[]
+  suspiciousActivities SuspiciousActivity[]
+  reportedBy           UserReport[]              @relation("ReportedBy")
+  reportsAgainst       UserReport[]              @relation("ReportsAgainst")
+  verificationFailures FailedVerificationAttempt[]
   role                 UserRole             @default(USER)
   trustScore           Int                  @default(90)
   trustStatus          TrustStatus          @default(GOOD)
@@ -106,21 +140,6 @@ model AuditLog {
   @@index([actorId])
   @@index([targetType, targetId])
   @@index([createdAt])
-  id                 String               @id @default(uuid())
-  name               String
-  email              String               @unique
-  password           String
-  profileImage       String?
-  emailVerifiedAt    DateTime?
-  reports            ItemReport[]
-  refreshTokens      RefreshToken[]
-  claimantClaims     Claim[]              @relation("ClaimantClaims")
-  finderClaims       Claim[]              @relation("FinderClaims")
-  answers            VerificationAnswer[]
-  notifications      Notification[]
-  emailCodes         EmailVerificationCode[]
-  createdAt          DateTime             @default(now())
-  updatedAt          DateTime             @updatedAt
 }
 
 model EmailVerificationCode {
@@ -211,7 +230,8 @@ model Claim {
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
 
-  questions VerificationQuestion[]
+  questions            VerificationQuestion[]
+  verificationFailures FailedVerificationAttempt[]
 
   @@index([matchId])
   @@index([claimantId])
@@ -258,4 +278,64 @@ model Notification {
 
   @@index([userId, read])
   @@index([userId])
+}
+
+model UserTrustHistory {
+  id            String      @id @default(uuid())
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  previousStatus TrustStatus
+  newStatus      TrustStatus
+  previousScore  Int
+  newScore       Int
+  reason         String
+  changedBy      String?
+  createdAt      DateTime    @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model SuspiciousActivity {
+  id          String                   @id @default(uuid())
+  userId      String
+  user        User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reportId    String?
+  type        SuspiciousActivityType
+  riskLevel   SuspiciousActivityRisk
+  description String
+  evidence    Json
+  status      SuspiciousActivityStatus @default(OPEN)
+  reviewedBy  String?
+  reviewNotes String?
+  createdAt   DateTime                 @default(now())
+  updatedAt   DateTime                 @updatedAt
+
+  @@index([userId, status])
+  @@index([status, riskLevel])
+}
+
+model UserReport {
+  id             String   @id @default(uuid())
+  reporterId     String
+  reporter       User     @relation("ReportedBy", fields: [reporterId], references: [id], onDelete: Cascade)
+  reportedUserId String
+  reportedUser   User     @relation("ReportsAgainst", fields: [reportedUserId], references: [id], onDelete: Cascade)
+  claimId        String
+  reason         String
+  details        String
+  createdAt      DateTime @default(now())
+
+  @@unique([reporterId, reportedUserId, claimId])
+  @@index([reportedUserId, createdAt])
+}
+
+model FailedVerificationAttempt {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  claimId   String
+  claim     Claim    @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
 }

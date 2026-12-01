@@ -82,4 +82,18 @@ describe("validateEnvironment", () => {
       env.EMAIL_CODE_SECRET,
     );
   });
+
+  it("warns about missing SMTP settings without refusing startup", () => {
+    const env = validEnvironment();
+    env.NODE_ENV = "production";
+    env.SMTP_HOST = "smtp.gmail.com";
+    env.SMTP_PASS = "private-app-password";
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    expect(() => validateEnvironment(env)).not.toThrow();
+    expect(warning).toHaveBeenCalledWith(
+      expect.stringContaining("SMTP_USER"),
+    );
+    expect(warning.mock.calls.flat().join(" ")).not.toContain(env.SMTP_PASS);
+  });
 });

@@ -16,7 +16,7 @@ Created staff accounts are marked as email-verified.
 
 1. Install dependencies with `npm install`.
 2. Copy `.env.example` to `.env` and set `DATABASE_URL`, JWT secrets, and a long random `EMAIL_CODE_SECRET`.
-3. Configure `RESEND_API_KEY` and `EMAIL_FROM` for email delivery. In development, when no email provider is configured, verification codes are printed to the backend console. Production registration returns `503` without email delivery configuration.
+3. Configure email delivery with `EMAIL_PROVIDER=resend` plus `RESEND_API_KEY`, or `EMAIL_PROVIDER=smtp` plus `SMTP_HOST`, `SMTP_USER`, and `SMTP_PASS`. SMTP defaults to port `587`; use `SMTP_SECURE=true` with port `465`. `EMAIL_FROM` applies to both providers and defaults to `SMTP_USER` for SMTP. With `EMAIL_PROVIDER` unset, complete SMTP settings take precedence over Resend. Resend's test sender only reaches the account owner, while SMTP works for any recipient (for Gmail, use an app password). In development with no provider, verification codes are printed to the backend console; production registration returns `503` without email delivery configuration.
 4. Apply migrations and generate Prisma Client:
 
    ```bash

@@ -35,8 +35,12 @@ export function errorHandler(
     ) ||
       targetFields.includes("VerificationAnswer_questionId_key") ||
       targetFields === "questionId");
+  const isOtherUniqueViolation =
+    err.code === "P2002" &&
+    !isActiveClaimDuplicate &&
+    !isAnsweredQuestionDuplicate;
   const statusCode =
-    isActiveClaimDuplicate || isAnsweredQuestionDuplicate
+    isActiveClaimDuplicate || isAnsweredQuestionDuplicate || isOtherUniqueViolation
       ? 409
       : err.statusCode || 500;
   const message =
@@ -48,9 +52,22 @@ export function errorHandler(
         ? "You already have an active claim for this match."
         : isAnsweredQuestionDuplicate
           ? "This question has already been answered."
-          : err.message || "Internal server error";
+          : isOtherUniqueViolation
+            ? "A conflicting record already exists."
+            : err.message || "Internal server error";
 
-  if (statusCode >= 500) {
+  if (isOtherUniqueViolation) {
+    console.warn("Unique constraint conflict:", {
+      code: err.code,
+      target: meta?.target,
+      constraint: meta?.constraint,
+    });
+  }
+
+  if (
+    statusCode >= 500 &&
+    err.code !== "EMAIL_DELIVERY_UNAVAILABLE"
+  ) {
     console.error("Unhandled request error:", { statusCode, code: err.code });
   }
 

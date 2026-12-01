@@ -20,18 +20,21 @@ const { tx, prismaMock, notificationMock } = vi.hoisted(() => {
       create: vi.fn(),
       update: vi.fn(),
     },
+    failedVerificationAttempt: {
+      create: vi.fn(),
+      findFirst: vi.fn(),
+      delete: vi.fn(),
+    },
   };
 
   return {
     tx,
     prismaMock: {
+      user: { findUnique: vi.fn() },
       $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) =>
         callback(tx),
       ),
-      verificationAnswer: {
-        findUnique: vi.fn(),
-        update: vi.fn(),
-      },
+      verificationAnswer: { findUnique: vi.fn() },
     },
     notificationMock: { createNotification: vi.fn() },
   };
@@ -46,6 +49,9 @@ import { VerificationService } from "../src/services/verification.service";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  prismaMock.user.findUnique.mockResolvedValue({
+    trustStatus: "GOOD",
+  });
   notificationMock.createNotification.mockResolvedValue({
     id: "notification-1",
   });
@@ -296,7 +302,7 @@ describe("VerificationService authorization and transitions", () => {
     await expect(
       VerificationService.reviewAnswer("outsider-1", "answer-1", "ACCEPTED"),
     ).rejects.toMatchObject({ statusCode: 403 });
-    expect(prismaMock.verificationAnswer.update).not.toHaveBeenCalled();
+    expect(tx.verificationAnswer.update).not.toHaveBeenCalled();
   });
 
   it("rejects reviewing an answer before the claim is UNDER_REVIEW", async () => {
@@ -311,22 +317,26 @@ describe("VerificationService authorization and transitions", () => {
     await expect(
       VerificationService.reviewAnswer("finder-1", "answer-1", "ACCEPTED"),
     ).rejects.toMatchObject({ statusCode: 400 });
-    expect(prismaMock.verificationAnswer.update).not.toHaveBeenCalled();
+    expect(tx.verificationAnswer.update).not.toHaveBeenCalled();
   });
 
   it("allows changing a review decision while the claim is UNDER_REVIEW", async () => {
     prismaMock.verificationAnswer.findUnique
       .mockResolvedValueOnce({
         id: "answer-1",
+        claimantId: "claimant-1",
         reviewStatus: VerificationReviewStatus.PENDING,
         question: {
+          claimId: "claim-1",
           claim: { finderId: "finder-1", status: ClaimStatus.UNDER_REVIEW },
         },
       })
       .mockResolvedValueOnce({
         id: "answer-1",
+        claimantId: "claimant-1",
         reviewStatus: VerificationReviewStatus.ACCEPTED,
         question: {
+          claimId: "claim-1",
           claim: { finderId: "finder-1", status: ClaimStatus.UNDER_REVIEW },
         },
       });
@@ -334,13 +344,49 @@ describe("VerificationService authorization and transitions", () => {
     await VerificationService.reviewAnswer("finder-1", "answer-1", "ACCEPTED");
     await VerificationService.reviewAnswer("finder-1", "answer-1", "REJECTED");
 
-    expect(prismaMock.verificationAnswer.update).toHaveBeenNthCalledWith(1, {
+    expect(tx.verificationAnswer.update).toHaveBeenNthCalledWith(1, {
       where: { id: "answer-1" },
       data: { reviewStatus: VerificationReviewStatus.ACCEPTED },
     });
-    expect(prismaMock.verificationAnswer.update).toHaveBeenNthCalledWith(2, {
+    expect(tx.verificationAnswer.update).toHaveBeenNthCalledWith(2, {
       where: { id: "answer-1" },
       data: { reviewStatus: VerificationReviewStatus.REJECTED },
+    });
+    expect(tx.failedVerificationAttempt.create).toHaveBeenCalledWith({
+      data: { userId: "claimant-1", claimId: "claim-1" },
+    });
+  });
+
+  it("is idempotent when reviewing the same answer to REJECTED twice and decrements when reversed", async () => {
+    prismaMock.verificationAnswer.findUnique
+      .mockResolvedValueOnce({
+        id: "answer-1",
+        claimantId: "claimant-1",
+        reviewStatus: VerificationReviewStatus.REJECTED,
+        question: {
+          claimId: "claim-1",
+          claim: { finderId: "finder-1", status: ClaimStatus.UNDER_REVIEW },
+        },
+      })
+      .mockResolvedValueOnce({
+        id: "answer-1",
+        claimantId: "claimant-1",
+        reviewStatus: VerificationReviewStatus.REJECTED,
+        question: {
+          claimId: "claim-1",
+          claim: { finderId: "finder-1", status: ClaimStatus.UNDER_REVIEW },
+        },
+      });
+    tx.failedVerificationAttempt.findFirst.mockResolvedValueOnce({
+      id: "attempt-1",
+    });
+
+    await VerificationService.reviewAnswer("finder-1", "answer-1", "REJECTED");
+    expect(tx.failedVerificationAttempt.create).not.toHaveBeenCalled();
+
+    await VerificationService.reviewAnswer("finder-1", "answer-1", "ACCEPTED");
+    expect(tx.failedVerificationAttempt.delete).toHaveBeenCalledWith({
+      where: { id: "attempt-1" },
     });
   });
 });
