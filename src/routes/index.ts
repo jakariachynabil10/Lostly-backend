@@ -7,6 +7,9 @@ import dashboardRoutes from "./dashboard.routes";
 import notificationRoutes from "./notification.routes";
 import claimRoutes from "./claim.routes";
 import verificationRoutes from "./verification.routes";
+import auditRoutes from "./audit.routes";
+import adminRoutes from "./admin.routes";
+import trustRoutes from "./trust.routes";
 
 const router = Router();
 
@@ -18,5 +21,8 @@ router.use("/dashboard", dashboardRoutes);
 router.use("/notifications", notificationRoutes);
 router.use("/claims", claimRoutes);
 router.use("/verification", verificationRoutes);
+router.use("/admin/audit-logs", auditRoutes);
+router.use("/admin", adminRoutes);
+router.use("/", trustRoutes);
 
 export default router;

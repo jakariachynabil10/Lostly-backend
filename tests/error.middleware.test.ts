@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { NextFunction, Request, Response } from "express";
 import { errorHandler } from "../src/middleware/error.middleware";
 
 describe("errorHandler", () => {
@@ -59,6 +60,53 @@ describe("errorHandler", () => {
     expect(response.json).toHaveBeenCalledWith({
       success: false,
       message: "Internal server error",
+      errors: [],
+    });
+  });
+
+  it("avoids a second generic log for email delivery failures", () => {
+    const response = {
+      status: vi.fn().mockReturnThis(),
+      json: vi.fn(),
+    };
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    const error = Object.assign(
+      new Error("Email delivery is unavailable. Please try again later."),
+      { statusCode: 503, code: "EMAIL_DELIVERY_UNAVAILABLE" },
+    );
+
+    errorHandler(
+      error,
+      {} as Request,
+      response as unknown as Response,
+      vi.fn() as NextFunction,
+    );
+
+    expect(response.status).toHaveBeenCalledWith(503);
+    expect(errorLog).not.toHaveBeenCalled();
+  });
+
+  it("maps generic P2002 to 409 without exposing field or table names", () => {
+    const error = Object.assign(new Error("Unique constraint failed on RefreshToken.token"), {
+      code: "P2002",
+      meta: { target: ["token"], modelName: "RefreshToken" },
+    });
+    const response = {
+      status: vi.fn().mockReturnThis(),
+      json: vi.fn(),
+    };
+
+    errorHandler(
+      error,
+      {} as Request,
+      response as unknown as Response,
+      vi.fn() as NextFunction,
+    );
+
+    expect(response.status).toHaveBeenCalledWith(409);
+    expect(response.json).toHaveBeenCalledWith({
+      success: false,
+      message: "A conflicting record already exists.",
       errors: [],
     });
   });

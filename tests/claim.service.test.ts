@@ -26,7 +26,9 @@ const { tx, prismaMock, notificationMock } = vi.hoisted(() => {
     tx,
     prismaMock: {
       claim: { findUnique: vi.fn() },
+      user: { findUnique: vi.fn() },
       match: { findUnique: vi.fn() },
+      auditLog: { create: vi.fn() },
       $transaction: vi.fn(
         async (callback: (client: typeof tx) => unknown, _options?: unknown) =>
           callback(tx),
@@ -42,6 +44,7 @@ vi.mock("../src/services/notification.service", () => ({
 }));
 
 import { ClaimService } from "../src/services/claim.service";
+import { SuspiciousActivityService } from "../src/services/suspicious-activity.service";
 
 function claimFixture(status: ClaimStatus) {
   return {
@@ -50,6 +53,7 @@ function claimFixture(status: ClaimStatus) {
     claimantId: "claimant-1",
     finderId: "finder-1",
     status,
+    reviewNotes: "Internal review note",
     match: {
       lostReportId: "lost-1",
       foundReportId: "found-1",
@@ -80,6 +84,12 @@ function matchFixture(lostOwnerId = "claimant-1", foundOwnerId = "finder-1") {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.spyOn(SuspiciousActivityService, "afterClaimCreated").mockResolvedValue(
+    undefined,
+  );
+  prismaMock.user.findUnique.mockResolvedValue({
+    trustStatus: "GOOD",
+  });
   tx.claim.count.mockResolvedValue(0);
   tx.claim.findFirst.mockResolvedValue(null);
   tx.claim.create.mockResolvedValue(claimFixture(ClaimStatus.PENDING));
@@ -99,6 +109,7 @@ beforeEach(() => {
   notificationMock.createNotification.mockResolvedValue({
     id: "notification-1",
   });
+  prismaMock.auditLog.create.mockResolvedValue({ id: "audit-1" });
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -137,6 +148,30 @@ describe("ClaimService.handleClaimAction", () => {
         userId: "claimant-1",
         type: NotificationType.CLAIM_APPROVED,
       }),
+    );
+  });
+
+  it("keeps an approval successful when its trust hook throws", async () => {
+    prismaMock.claim.findUnique.mockResolvedValue(
+      claimFixture(ClaimStatus.UNDER_REVIEW),
+    );
+    tx.claim.findUniqueOrThrow.mockResolvedValue(
+      claimFixture(ClaimStatus.APPROVED),
+    );
+    const hook = vi
+      .spyOn(SuspiciousActivityService, "afterClaimCreated")
+      .mockRejectedValue(new Error("detection unavailable"));
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const result = await ClaimService.handleClaimAction("claim-1", "finder-1", {
+      action: "approve",
+    });
+
+    expect(result.status).toBe(ClaimStatus.APPROVED);
+    expect(hook).toHaveBeenCalledWith("claimant-1", "claim-1", "found-1");
+    expect(warning).toHaveBeenCalledWith(
+      "[ClaimService] Trust/detection hook failed:",
+      expect.any(Error),
     );
   });
 
@@ -207,6 +242,23 @@ describe("ClaimService.handleClaimAction", () => {
       }),
     ).rejects.toMatchObject({ statusCode: 400 });
     expect(tx.claim.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("does not expose reviewNotes in action responses", async () => {
+    prismaMock.claim.findUnique.mockResolvedValue(
+      claimFixture(ClaimStatus.UNDER_REVIEW),
+    );
+    tx.claim.findUniqueOrThrow.mockResolvedValue(
+      claimFixture(ClaimStatus.APPROVED),
+    );
+
+    const result = await ClaimService.handleClaimAction(
+      "claim-1",
+      "finder-1",
+      { action: "approve" },
+    );
+
+    expect(result).not.toHaveProperty("reviewNotes");
   });
 
   it("rejects a cancellation attempt by the finder", async () => {
@@ -403,6 +455,32 @@ describe("ClaimService.handleClaimAction", () => {
       data: { status: ReportStatus.MATCH_FOUND },
     });
   });
+});
+
+it("keeps a cancellation successful when its trust hook throws", async () => {
+  prismaMock.claim.findUnique.mockResolvedValue(
+    claimFixture(ClaimStatus.PENDING),
+  );
+  tx.claim.findUniqueOrThrow.mockResolvedValue(
+    claimFixture(ClaimStatus.CANCELLED),
+  );
+  const hook = vi
+    .spyOn(SuspiciousActivityService, "afterClaimCreated")
+    .mockRejectedValue(new Error("detection unavailable"));
+  const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+  const result = await ClaimService.handleClaimAction(
+    "claim-1",
+    "claimant-1",
+    { action: "cancel" },
+  );
+
+  expect(result.status).toBe(ClaimStatus.CANCELLED);
+  expect(hook).toHaveBeenCalledWith("claimant-1", "claim-1", "found-1");
+  expect(warning).toHaveBeenCalledWith(
+    "[ClaimService] Trust/detection hook failed:",
+    expect.any(Error),
+  );
 });
 
 describe("ClaimService.createClaim", () => {

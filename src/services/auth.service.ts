@@ -2,6 +2,8 @@ import { prisma } from "../prisma";
 import { hashPassword, comparePassword } from "../utils/password";
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from "../utils/jwt";
 import { AppError } from "../middleware/error.middleware";
+import { AuditService } from "./audit.service";
+import { UserRole } from "@prisma/client";
 import { EmailVerificationService } from "./email-verification.service";
 
 function normalizeEmail(email: string): string {
@@ -37,7 +39,10 @@ export class AuthService {
     };
   }
 
-  static async register(data: { name: string; email: string; password: string }) {
+  static async register(
+    data: { name: string; email: string; password: string },
+    ip?: string,
+  ) {
     const normalizedEmail = normalizeEmail(data.email);
     const existing = await prisma.user.findUnique({
       where: { email: normalizedEmail },
@@ -75,21 +80,29 @@ export class AuthService {
         name: data.name.trim(),
         email: normalizedEmail,
         password: hashedPassword,
+        role: UserRole.USER,
       },
       select: {
         id: true,
         name: true,
         email: true,
         profileImage: true,
+        role: true,
+        trustStatus: true,
+        accountStatus: true,
         createdAt: true,
       },
     });
 
     try {
       await EmailVerificationService.sendCodeForUser(createdUser.id, createdUser.email);
-    } catch (error: any) {
+    } catch (error) {
       await prisma.user.delete({ where: { id: createdUser.id } });
-      if (error?.statusCode === 503) {
+      if (
+        error instanceof Error &&
+        "statusCode" in error &&
+        error.statusCode === 503
+      ) {
         const deliveryError: AppError = new Error(
           "Email delivery is unavailable. Please try again later.",
         );
@@ -99,6 +112,16 @@ export class AuthService {
       }
       throw error;
     }
+
+    await AuditService.logSafely({
+      actorId: createdUser.id,
+      action: "USER_REGISTERED",
+      targetType: "USER",
+      targetId: createdUser.id,
+      description: "User registered",
+      metadata: {},
+      ip,
+    });
 
     return { email: createdUser.email, requiresVerification: true };
   }
@@ -138,11 +161,22 @@ export class AuthService {
       throw error;
     }
 
+    if (user.accountStatus !== "ACTIVE") {
+      const error: AppError = new Error("This account cannot sign in");
+      error.statusCode = 403;
+      error.responseCode = "ACCOUNT_RESTRICTED";
+      throw error;
+    }
+
     if (user.emailVerifiedAt === null) {
       try {
         await EmailVerificationService.sendCodeForUser(user.id, user.email);
       } catch (error) {
-        if ((error as AppError).statusCode !== 429) {
+        if (
+          !(error instanceof Error) ||
+          !("statusCode" in error) ||
+          error.statusCode !== 429
+        ) {
           throw error;
         }
       }
@@ -153,7 +187,16 @@ export class AuthService {
       throw error;
     }
 
-    return this.issueTokenSet(user);
+    const tokenSet = await this.issueTokenSet(user);
+    return {
+      ...tokenSet,
+      user: {
+        ...tokenSet.user,
+        role: user.role,
+        trustStatus: user.trustStatus,
+        accountStatus: user.accountStatus,
+      },
+    };
   }
 
   static async refreshToken(oldToken: string) {
@@ -170,6 +213,33 @@ export class AuthService {
       where: { token: oldToken },
     });
 
+    const user = await prisma.user.findUnique({
+      where: { id: payload.userId },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        profileImage: true,
+        role: true,
+        trustStatus: true,
+        accountStatus: true,
+      },
+    });
+
+    if (!user) {
+      const error: AppError = new Error("User no longer exists");
+      error.statusCode = 401;
+      throw error;
+    }
+
+    if (user.accountStatus !== "ACTIVE") {
+      await prisma.refreshToken.deleteMany({ where: { userId: user.id } });
+      const error: AppError = new Error("This account cannot sign in");
+      error.statusCode = 403;
+      error.responseCode = "ACCOUNT_RESTRICTED";
+      throw error;
+    }
+
     if (!storedToken || storedToken.expiresAt < new Date()) {
       if (storedToken) {
         await prisma.refreshToken.delete({ where: { id: storedToken.id } });
@@ -183,19 +253,26 @@ export class AuthService {
       where: { id: storedToken.id },
     });
 
-    const user = await prisma.user.findUnique({
-      where: { id: payload.userId },
-      select: { id: true, email: true, name: true, profileImage: true, createdAt: true },
+    const newAccessToken = signAccessToken({ userId: user.id, email: user.email });
+    const newRefreshToken = signRefreshToken({ userId: user.id, email: user.email });
+
+    const expiresAt = new Date();
+    expiresAt.setDate(expiresAt.getDate() + 7);
+
+    await prisma.refreshToken.create({
+      data: {
+        token: newRefreshToken,
+        userId: user.id,
+        expiresAt,
+      },
     });
 
-    if (!user) {
-      const error: AppError = new Error("User no longer exists");
-      error.statusCode = 401;
-      throw error;
-    }
-
-    return this.issueTokenSet(user);
-  }
+    return {
+      user,
+      accessToken: newAccessToken,
+      refreshToken: newRefreshToken,
+    };
+   }
 
   static async logout(token?: string) {
     if (token) {
@@ -214,6 +291,9 @@ export class AuthService {
         name: true,
         email: true,
         profileImage: true,
+        role: true,
+        trustStatus: true,
+        accountStatus: true,
         createdAt: true,
         _count: {
           select: {
@@ -244,6 +324,9 @@ export class AuthService {
         name: true,
         email: true,
         profileImage: true,
+        role: true,
+        trustStatus: true,
+        accountStatus: true,
         createdAt: true,
       },
     });

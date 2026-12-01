@@ -1,6 +1,7 @@
 import { prisma } from "../prisma";
 import { calculateReportSimilarity } from "../utils/similarity";
 import { ClaimStatus, ReportType, ReportStatus } from "@prisma/client";
+import { AuditService } from "./audit.service";
 
 export class MatchingService {
   static async runMatchingForReport(reportId: string) {
@@ -69,6 +70,15 @@ export class MatchingService {
 
       // Threshold: >= 60% is considered a possible/strong match
       if (result.similarityScore >= 60) {
+        const existingMatch = await prisma.match.findUnique({
+          where: {
+            lostReportId_foundReportId: {
+              lostReportId: lostReport.id,
+              foundReportId: foundReport.id,
+            },
+          },
+          select: { id: true },
+        });
         const savedMatch = await prisma.match.upsert({
           where: {
             lostReportId_foundReportId: {
@@ -91,6 +101,20 @@ export class MatchingService {
             foundReport: { select: { id: true, userId: true, itemName: true } },
           },
         });
+
+        if (!existingMatch) {
+          await AuditService.logSafely({
+            actorId: report.userId,
+            action: "MATCH_CREATED",
+            targetType: "MATCH",
+            targetId: savedMatch.id,
+            description: "Match created",
+            metadata: {
+              lostReportId: lostReport.id,
+              foundReportId: foundReport.id,
+            },
+          });
+        }
 
         // Update status of reports if still ACTIVE
         if (lostReport.status === ReportStatus.ACTIVE) {

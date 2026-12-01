@@ -6,6 +6,8 @@ import {
 import { prisma } from "../prisma";
 import { AppError } from "../middleware/error.middleware";
 import { NotificationService } from "./notification.service";
+import { TrustService } from "./trust.service";
+import { SuspiciousActivityService } from "./suspicious-activity.service";
 
 const MAX_QUESTION_LENGTH = 500;
 const MAX_ANSWER_LENGTH = 2000;
@@ -127,6 +129,13 @@ export class VerificationService {
     claimantId: string,
     answers: SubmitVerificationAnswer[],
   ) {
+    const claimant = await prisma.user.findUnique({
+      where: { id: claimantId },
+      select: { trustStatus: true },
+    });
+    if (claimant?.trustStatus === "FRAUD") {
+      throw createError("Restricted accounts cannot submit verification answers", 403);
+    }
     const normalizedAnswers = answers.map((entry) => ({
       questionId: entry.questionId,
       answer: sanitizeText(entry.answer),
@@ -286,10 +295,50 @@ export class VerificationService {
         400,
       );
     }
+    if (answer.reviewStatus === reviewStatus) {
+      return answer;
+    }
 
-    return prisma.verificationAnswer.update({
-      where: { id: answerId },
-      data: { reviewStatus },
+    const reviewed = await prisma.$transaction(async (tx) => {
+      const updatedAnswer = await tx.verificationAnswer.update({
+        where: { id: answerId },
+        data: { reviewStatus },
+      });
+      if (reviewStatus === VerificationReviewStatus.REJECTED) {
+        await tx.failedVerificationAttempt.create({
+          data: {
+            userId: answer.claimantId,
+            claimId: answer.question.claimId,
+          },
+        });
+      } else if (answer.reviewStatus === VerificationReviewStatus.REJECTED) {
+        const latestAttempt = await tx.failedVerificationAttempt?.findFirst?.({
+          where: {
+            userId: answer.claimantId,
+            claimId: answer.question.claimId,
+          },
+          orderBy: { createdAt: "desc" },
+        });
+        if (latestAttempt) {
+          await tx.failedVerificationAttempt.delete({
+            where: { id: latestAttempt.id },
+          });
+        }
+      }
+      return updatedAnswer;
     });
+    try {
+      if (reviewStatus === VerificationReviewStatus.ACCEPTED) {
+        await TrustService.applyEvent(answer.claimantId, "ANSWER_ACCEPTED", {
+          claimId: answer.question.claimId,
+          answerId: answer.id,
+        });
+      } else {
+        await SuspiciousActivityService.afterAnswerRejected(answer.claimantId);
+      }
+    } catch (error) {
+      console.warn("[VerificationService] Trust/detection hook failed:", error);
+    }
+    return reviewed;
   }
 }

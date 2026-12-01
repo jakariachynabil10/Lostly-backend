@@ -1,5 +1,11 @@
 import { Request } from "express";
-import { ReportType, ReportStatus } from "@prisma/client";
+import {
+  AccountStatus,
+  ReportType,
+  ReportStatus,
+  TrustStatus,
+  UserRole,
+} from "@prisma/client";
 
 export interface TokenPayload {
   userId: string;
@@ -11,6 +17,9 @@ export interface AuthUser {
   email: string;
   name: string;
   profileImage?: string | null;
+  role: UserRole;
+  accountStatus: AccountStatus;
+  trustStatus: TrustStatus;
 }
 
 export interface AuthenticatedRequest extends Request {

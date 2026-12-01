@@ -16,6 +16,15 @@ export const getClaimsQuerySchema = z.object({
 });
 
 export const claimActionSchema = z.object({
-  action: z.enum(["approve", "reject", "cancel", "complete"]),
+  action: z.enum(["approve", "reject", "cancel", "complete", "flag"]),
   reviewNotes: z.string().trim().max(1000).optional(),
+  reason: z.string().trim().max(1000).optional(),
+}).superRefine((value, ctx) => {
+  if (value.action === "flag" && (!value.reason || value.reason.length < 3)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "A flag reason is required",
+      path: ["reason"],
+    });
+  }
 });
