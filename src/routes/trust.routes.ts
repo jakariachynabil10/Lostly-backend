@@ -13,6 +13,8 @@ import {
   suspiciousActivityParamsSchema,
   suspiciousActivityQuerySchema,
   suspiciousActivityReviewSchema,
+  staffUserParamsSchema,
+  staffUsersQuerySchema,
   trustHistoryQuerySchema,
   trustUserParamsSchema,
 } from "../validators/trust.validator";
@@ -30,6 +32,21 @@ router.get(
   authMiddleware,
   requireRole(UserRole.MODERATOR, UserRole.ADMIN),
   StaffController.getOverview,
+);
+router.get(
+  "/staff/users",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(staffUsersQuerySchema, "query"),
+  StaffController.listUsers,
+);
+router.get(
+  "/staff/users/:id",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(staffUserParamsSchema, "params"),
+  validateRequest(staffUsersQuerySchema.pick({ page: true, pageSize: true }), "query"),
+  StaffController.getUser,
 );
 
 router.get("/trust/me", authMiddleware, TrustController.getMe);

@@ -7,8 +7,13 @@ import {
   SuspiciousActivityStatus,
   SuspiciousActivityType,
   TrustStatus,
+  UserRole,
+  Prisma,
 } from "@prisma/client";
 import { prisma } from "../prisma";
+import { AppError } from "../middleware/error.middleware";
+import { getPagination, getTotalPages } from "../utils/pagination";
+import { maskEmail } from "../utils/mask-email";
 
 const activeActivityStatuses = [
   SuspiciousActivityStatus.OPEN,
@@ -92,6 +97,168 @@ export class StaffService {
       potentialFraudUsers,
       confirmedFraudUsers,
       openSuspiciousActivities,
+    };
+  }
+
+  static async listUsers(
+    filters: {
+      search?: string;
+      role?: UserRole;
+      accountStatus?: AccountStatus;
+      trustStatus?: TrustStatus;
+      page: number;
+      pageSize: number;
+      sortBy: "name" | "email" | "createdAt" | "trustScore";
+      sortOrder: "asc" | "desc";
+    },
+    viewerRole: UserRole,
+  ) {
+    const pagination = getPagination(filters);
+    const where: Prisma.UserWhereInput = {
+      ...(filters.role ? { role: filters.role } : {}),
+      ...(filters.accountStatus ? { accountStatus: filters.accountStatus } : {}),
+      ...(filters.trustStatus ? { trustStatus: filters.trustStatus } : {}),
+      ...(filters.search
+        ? {
+            OR: [
+              { name: { contains: filters.search, mode: "insensitive" } },
+              { email: { contains: filters.search, mode: "insensitive" } },
+            ],
+          }
+        : {}),
+    };
+    const [users, total] = await Promise.all([
+      prisma.user.findMany({
+        where,
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          accountStatus: true,
+          trustStatus: true,
+          trustScore: true,
+          createdAt: true,
+        },
+        orderBy: { [filters.sortBy]: filters.sortOrder },
+        skip: pagination.skip,
+        take: pagination.take,
+      }),
+      prisma.user.count({ where }),
+    ]);
+
+    return {
+      users: users.map((user) => ({
+        ...user,
+        email: viewerRole === UserRole.ADMIN ? user.email : maskEmail(user.email),
+      })),
+      total,
+      page: pagination.page,
+      pageSize: pagination.pageSize,
+      totalPages: getTotalPages(total, pagination.pageSize),
+    };
+  }
+
+  static async getUser(
+    userId: string,
+    page: number,
+    pageSize: number,
+    viewerRole: UserRole,
+  ) {
+    const target = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        accountStatus: true,
+        trustStatus: true,
+        trustScore: true,
+        createdAt: true,
+        _count: {
+          select: {
+            reports: true,
+            claimantClaims: true,
+            finderClaims: true,
+          },
+        },
+      },
+    });
+    if (!target) {
+      const error: AppError = new Error("User not found");
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const pagination = getPagination({ page, pageSize });
+    const activeStatuses = [
+      SuspiciousActivityStatus.OPEN,
+      SuspiciousActivityStatus.UNDER_REVIEW,
+      SuspiciousActivityStatus.ESCALATED,
+    ];
+    const [history, historyTotal, activities, auditEntries, notes] =
+      await Promise.all([
+        prisma.userTrustHistory.findMany({
+          where: { userId },
+          orderBy: { createdAt: "desc" },
+          skip: pagination.skip,
+          take: pagination.take,
+        }),
+        prisma.userTrustHistory.count({ where: { userId } }),
+        prisma.suspiciousActivity.findMany({
+          where: { userId, status: { in: activeStatuses } },
+          orderBy: { createdAt: "desc" },
+          take: 25,
+          select: {
+            id: true,
+            type: true,
+            riskLevel: true,
+            status: true,
+            description: true,
+            createdAt: true,
+          },
+        }),
+        prisma.auditLog.findMany({
+          where: { targetType: "USER", targetId: userId },
+          orderBy: { createdAt: "desc" },
+          take: 25,
+          select: {
+            id: true,
+            action: true,
+            description: true,
+            metadata: true,
+            createdAt: true,
+            actor: { select: { id: true, name: true } },
+          },
+        }),
+        prisma.staffNote.findMany({
+          where: { targetType: "USER", targetId: userId },
+          orderBy: { createdAt: "desc" },
+          take: 50,
+          include: { author: { select: { id: true, name: true } } },
+        }),
+      ]);
+    const { _count, ...user } = target;
+
+    return {
+      user: {
+        ...user,
+        email:
+          viewerRole === UserRole.ADMIN ? target.email : maskEmail(target.email),
+        reportCount: _count.reports,
+        claimCount: _count.claimantClaims + _count.finderClaims,
+      },
+      trustHistory: {
+        items: history,
+        total: historyTotal,
+        page: pagination.page,
+        pageSize: pagination.pageSize,
+        totalPages: getTotalPages(historyTotal, pagination.pageSize),
+      },
+      activeActivities: activities,
+      recentAuditEntries: auditEntries,
+      staffNotes: notes,
     };
   }
 }

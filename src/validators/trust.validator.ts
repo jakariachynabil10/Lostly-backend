@@ -1,13 +1,30 @@
 import { z } from "zod";
 import {
+  AccountStatus,
   SuspiciousActivityStatus,
   SuspiciousActivityType,
   SuspiciousActivityRisk,
   TrustStatus,
+  UserRole,
 } from "@prisma/client";
 
 export const trustUserParamsSchema = z.object({
   userId: z.string().trim().min(1).max(100),
+});
+
+export const staffUserParamsSchema = z.object({
+  id: z.string().trim().min(1).max(100),
+});
+
+export const staffUsersQuerySchema = z.object({
+  search: z.string().trim().max(200).optional(),
+  role: z.nativeEnum(UserRole).optional(),
+  accountStatus: z.nativeEnum(AccountStatus).optional(),
+  trustStatus: z.nativeEnum(TrustStatus).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+  sortBy: z.enum(["name", "email", "createdAt", "trustScore"]).default("createdAt"),
+  sortOrder: z.enum(["asc", "desc"]).default("desc"),
 });
 
 export const trustHistoryQuerySchema = z.object({
