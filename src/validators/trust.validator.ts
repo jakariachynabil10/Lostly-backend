@@ -102,5 +102,5 @@ export const adminTrustReviewSchema = z.object({
 
 export const adminTrustStatusSchema = z.object({
   status: z.nativeEnum(TrustStatus),
-  reason: z.string().trim().min(1).max(2000),
+  reason: z.string().trim().min(10).max(2000),
 });
