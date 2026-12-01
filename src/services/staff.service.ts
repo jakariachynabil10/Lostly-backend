@@ -261,4 +261,68 @@ export class StaffService {
       staffNotes: notes,
     };
   }
+
+  static async getTrustOverview(
+    filters: {
+      search?: string;
+      trustStatus?: "POTENTIAL_FRAUD" | "FRAUD";
+      page: number;
+      pageSize: number;
+      sortBy: "name" | "email" | "createdAt" | "trustScore";
+      sortOrder: "asc" | "desc";
+    },
+    viewerRole: UserRole,
+  ) {
+    const pagination = getPagination(filters);
+    const where: Prisma.UserWhereInput = {
+      trustStatus: filters.trustStatus
+        ? filters.trustStatus
+        : { in: [TrustStatus.POTENTIAL_FRAUD, TrustStatus.FRAUD] },
+      ...(filters.search
+        ? {
+            OR: [
+              { name: { contains: filters.search, mode: "insensitive" } },
+              { email: { contains: filters.search, mode: "insensitive" } },
+            ],
+          }
+        : {}),
+    };
+    const [good, potentialFraud, fraud, users, total] = await Promise.all([
+      prisma.user.count({ where: { trustStatus: TrustStatus.GOOD } }),
+      prisma.user.count({ where: { trustStatus: TrustStatus.POTENTIAL_FRAUD } }),
+      prisma.user.count({ where: { trustStatus: TrustStatus.FRAUD } }),
+      prisma.user.findMany({
+        where,
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          accountStatus: true,
+          trustStatus: true,
+          trustScore: true,
+          createdAt: true,
+        },
+        orderBy: { [filters.sortBy]: filters.sortOrder },
+        skip: pagination.skip,
+        take: pagination.take,
+      }),
+      prisma.user.count({ where }),
+    ]);
+    return {
+      counts: {
+        GOOD: good,
+        POTENTIAL_FRAUD: potentialFraud,
+        FRAUD: fraud,
+      },
+      users: users.map((user) => ({
+        ...user,
+        email: viewerRole === UserRole.ADMIN ? user.email : maskEmail(user.email),
+      })),
+      total,
+      page: pagination.page,
+      pageSize: pagination.pageSize,
+      totalPages: getTotalPages(total, pagination.pageSize),
+    };
+  }
 }

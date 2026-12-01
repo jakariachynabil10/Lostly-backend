@@ -15,6 +15,7 @@ import {
   suspiciousActivityQuerySchema,
   suspiciousActivityReviewSchema,
   staffNotesQuerySchema,
+  staffTrustOverviewQuerySchema,
   staffUserParamsSchema,
   staffUsersQuerySchema,
   trustHistoryQuerySchema,
@@ -41,6 +42,13 @@ router.get(
   requireRole(UserRole.MODERATOR, UserRole.ADMIN),
   validateRequest(staffUsersQuerySchema, "query"),
   StaffController.listUsers,
+);
+router.get(
+  "/staff/trust-overview",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(staffTrustOverviewQuerySchema, "query"),
+  StaffController.getTrustOverview,
 );
 router.get(
   "/staff/users/:id",

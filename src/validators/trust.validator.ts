@@ -28,6 +28,15 @@ export const staffUsersQuerySchema = z.object({
   sortOrder: z.enum(["asc", "desc"]).default("desc"),
 });
 
+export const staffTrustOverviewQuerySchema = z.object({
+  search: z.string().trim().max(200).optional(),
+  trustStatus: z.enum(["POTENTIAL_FRAUD", "FRAUD"]).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+  sortBy: z.enum(["name", "email", "createdAt", "trustScore"]).default("createdAt"),
+  sortOrder: z.enum(["asc", "desc"]).default("desc"),
+});
+
 export const staffNotesQuerySchema = z.object({
   targetType: z.nativeEnum(StaffNoteTargetType),
   targetId: z.string().trim().min(1).max(100),

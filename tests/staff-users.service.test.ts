@@ -102,4 +102,30 @@ describe("staff user access", () => {
       staffNotes: [],
     });
   });
+
+  it("returns trust-state totals and only flagged users", async () => {
+    const data = await StaffService.getTrustOverview(
+      {
+        page: 1,
+        pageSize: 25,
+        sortBy: "createdAt",
+        sortOrder: "desc",
+      },
+      UserRole.MODERATOR,
+    );
+
+    expect(data.counts).toEqual({
+      GOOD: 1,
+      POTENTIAL_FRAUD: 1,
+      FRAUD: 1,
+    });
+    expect(data.users[0].email).toBe("t***@example.test");
+    expect(mocks.userFindMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: {
+          trustStatus: { in: ["POTENTIAL_FRAUD", "FRAUD"] },
+        },
+      }),
+    );
+  });
 });

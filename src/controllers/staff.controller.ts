@@ -4,6 +4,7 @@ import { StaffService } from "../services/staff.service";
 import {
   createStaffNoteSchema,
   staffNotesQuerySchema,
+  staffTrustOverviewQuerySchema,
   staffUsersQuerySchema,
 } from "../validators/trust.validator";
 import { StaffNoteService } from "../services/staff-note.service";
@@ -82,6 +83,20 @@ export class StaffController {
       const filters = staffNotesQuerySchema.parse(req.query);
       const data = await StaffNoteService.list(filters);
       res.json({ success: true, message: "Staff notes loaded", data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async getTrustOverview(
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction,
+  ) {
+    try {
+      const filters = staffTrustOverviewQuerySchema.parse(req.query);
+      const data = await StaffService.getTrustOverview(filters, req.user!.role);
+      res.json({ success: true, message: "Trust overview loaded", data });
     } catch (error) {
       next(error);
     }
