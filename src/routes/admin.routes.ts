@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { UserRole } from "@prisma/client";
 import { AdminController } from "../controllers/admin.controller";
+import { StaffController } from "../controllers/staff.controller";
 import { authMiddleware, requireRole } from "../middleware/auth.middleware";
 import { validateRequest } from "../middleware/validate.middleware";
 import {
@@ -12,6 +13,7 @@ import {
 const router = Router();
 
 router.use(authMiddleware, requireRole(UserRole.ADMIN));
+router.get("/stats", StaffController.getAdminStats);
 router.patch(
   "/users/:id/account-status",
   validateRequest(adminUserParamsSchema, "params"),

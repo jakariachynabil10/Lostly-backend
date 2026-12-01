@@ -4,6 +4,7 @@ import { UserRole } from "@prisma/client";
 import { authMiddleware, requireRole } from "../middleware/auth.middleware";
 import { validateRequest } from "../middleware/validate.middleware";
 import { TrustController } from "../controllers/trust.controller";
+import { StaffController } from "../controllers/staff.controller";
 import {
   adminTrustReviewSchema,
   adminTrustStatusSchema,
@@ -23,6 +24,13 @@ const reportLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
 });
+
+router.get(
+  "/staff/overview",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  StaffController.getOverview,
+);
 
 router.get("/trust/me", authMiddleware, TrustController.getMe);
 router.get(
