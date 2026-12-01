@@ -135,6 +135,17 @@ export class AuthService {
     return this.issueTokenSet(user);
   }
 
+    await AuditService.logSafely({
+      actorId: user.id,
+      action: "USER_REGISTERED",
+      targetType: "USER",
+      targetId: user.id,
+      description: "User registered",
+      metadata: {},
+      ip,
+    });
+
+    return { user, accessToken, refreshToken };
   static async resendVerification(email: string) {
     await EmailVerificationService.resendVerification(email);
     return {
