@@ -56,7 +56,7 @@ export class ReportService {
       where: { id: data.categoryId },
     });
 
-    if (!category) {
+    if (!category || !category.isActive) {
       const error: AppError = new Error("Invalid category selected");
       error.statusCode = 400;
       throw error;

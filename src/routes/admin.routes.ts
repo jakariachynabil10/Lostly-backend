@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { UserRole } from "@prisma/client";
 import { AdminController } from "../controllers/admin.controller";
+import { CategoryController } from "../controllers/category.controller";
 import { StaffController } from "../controllers/staff.controller";
 import { authMiddleware, requireRole } from "../middleware/auth.middleware";
 import { validateRequest } from "../middleware/validate.middleware";
@@ -9,11 +10,25 @@ import {
   adminUserParamsSchema,
   userRoleSchema,
 } from "../validators/admin.validator";
+import {
+  categoryListQuerySchema,
+  categoryParamsSchema,
+  createCategorySchema,
+  updateCategorySchema,
+} from "../validators/category.validator";
 
 const router = Router();
 
 router.use(authMiddleware, requireRole(UserRole.ADMIN));
 router.get("/stats", StaffController.getAdminStats);
+router.get("/categories", validateRequest(categoryListQuerySchema, "query"), CategoryController.listAdmin);
+router.post("/categories", validateRequest(createCategorySchema), CategoryController.create);
+router.patch(
+  "/categories/:id",
+  validateRequest(categoryParamsSchema, "params"),
+  validateRequest(updateCategorySchema),
+  CategoryController.update,
+);
 router.patch(
   "/users/:id/account-status",
   validateRequest(adminUserParamsSchema, "params"),
