@@ -10,6 +10,8 @@ import {
   resendVerificationSchema,
   refreshTokenSchema,
   updateProfileSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
 } from "../validators/auth.validator";
 
 const router = Router();
@@ -32,6 +34,31 @@ const verificationLimiter = rateLimit({
   message: {
     success: false,
     message: "Too many verification attempts, please try again later.",
+    errors: [],
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const forgotPasswordIpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: {
+    success: false,
+    message: "Too many password reset requests. Please try again later.",
+    errors: [],
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const forgotPasswordEmailLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  keyGenerator: (req) => String(req.body.email).trim().toLowerCase(),
+  message: {
+    success: false,
+    message: "Too many password reset requests. Please try again later.",
     errors: [],
   },
   standardHeaders: true,
@@ -64,6 +91,20 @@ router.post(
   authLimiter,
   validateRequest(loginSchema),
   AuthController.login,
+);
+
+router.post(
+  "/forgot-password",
+  forgotPasswordIpLimiter,
+  validateRequest(forgotPasswordSchema),
+  forgotPasswordEmailLimiter,
+  AuthController.forgotPassword,
+);
+
+router.post(
+  "/reset-password",
+  validateRequest(resetPasswordSchema),
+  AuthController.resetPassword,
 );
 
 router.post(

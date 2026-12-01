@@ -135,4 +135,26 @@ export class AuthController {
       next(error);
     }
   }
+
+  static async forgotPassword(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await AuthService.requestPasswordReset(req.body.email);
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async resetPassword(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await AuthService.resetPassword(req.body);
+      res.status(200).json({
+        success: true,
+        message: result.message,
+        data: {},
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 }
