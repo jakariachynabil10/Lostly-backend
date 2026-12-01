@@ -8,11 +8,13 @@ import { StaffController } from "../controllers/staff.controller";
 import {
   adminTrustReviewSchema,
   adminTrustStatusSchema,
+  createStaffNoteSchema,
   reportUserSchema,
   reportUserParamsSchema,
   suspiciousActivityParamsSchema,
   suspiciousActivityQuerySchema,
   suspiciousActivityReviewSchema,
+  staffNotesQuerySchema,
   staffUserParamsSchema,
   staffUsersQuerySchema,
   trustHistoryQuerySchema,
@@ -47,6 +49,20 @@ router.get(
   validateRequest(staffUserParamsSchema, "params"),
   validateRequest(staffUsersQuerySchema.pick({ page: true, pageSize: true }), "query"),
   StaffController.getUser,
+);
+router.get(
+  "/staff/notes",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(staffNotesQuerySchema, "query"),
+  StaffController.listNotes,
+);
+router.post(
+  "/staff/notes",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(createStaffNoteSchema),
+  StaffController.addNote,
 );
 
 router.get("/trust/me", authMiddleware, TrustController.getMe);
