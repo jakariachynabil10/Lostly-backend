@@ -17,6 +17,8 @@ const riskRank: Record<SuspiciousActivityRisk, number> = {
   MEDIUM: 2,
   HIGH: 3,
 };
+  
+
 
 function maxDate(first: Date, second?: Date) {
   return second && second > first ? second : first;
