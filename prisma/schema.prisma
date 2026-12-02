@@ -18,6 +18,19 @@ enum ReportStatus {
   CLAIM_PENDING
   RESOLVED
   CLOSED
+  REJECTED
+}
+
+enum MatchStatus {
+  ACTIVE
+  DISMISSED
+}
+
+enum StaffNoteTargetType {
+  USER
+  CLAIM
+  REPORT
+  ACTIVITY
 }
 
 enum ClaimStatus {
@@ -48,6 +61,7 @@ enum NotificationType {
   ACCOUNT_STATUS_CHANGED
   STAFF_REVIEW_NEEDED
   TRUST_REVIEW_RESOLVED
+  STAFF_REVIEW_NEEDED
 }
 
 enum UserRole {
@@ -109,6 +123,8 @@ model User {
   notifications        Notification[]
   auditLogs            AuditLog[]
   emailCodes           EmailVerificationCode[]
+  passwordResetTokens  PasswordResetToken[]
+  staffNotes           StaffNote[]
   trustHistory         UserTrustHistory[]
   suspiciousActivities SuspiciousActivity[]
   reportedBy           UserReport[]              @relation("ReportedBy")
@@ -165,9 +181,10 @@ model RefreshToken {
 }
 
 model Category {
-  id      String       @id @default(uuid())
-  name    String       @unique
-  reports ItemReport[]
+  id       String       @id @default(uuid())
+  name     String       @unique
+  isActive Boolean      @default(true)
+  reports  ItemReport[]
 }
 
 model ItemReport {
@@ -207,6 +224,7 @@ model Match {
   foundReport     ItemReport @relation("FoundMatches", fields: [foundReportId], references: [id], onDelete: Cascade)
   similarityScore Float
   matchingFactors Json
+  status          MatchStatus @default(ACTIVE)
   claims          Claim[]
   createdAt       DateTime   @default(now())
 
@@ -336,6 +354,38 @@ model FailedVerificationAttempt {
   claimId   String
   claim     Claim    @relation(fields: [claimId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model StaffNote {
+  id         String             @id @default(uuid())
+  authorId   String
+  author     User               @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  targetType StaffNoteTargetType
+  targetId   String
+  body       String
+  createdAt  DateTime           @default(now())
+
+  @@index([targetType, targetId, createdAt])
+  @@index([authorId])
+}
+
+model SystemSetting {
+  key       String   @id
+  value     Json
+  updatedBy String
+  updatedAt DateTime @updatedAt
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
 
   @@index([userId, createdAt])
 }

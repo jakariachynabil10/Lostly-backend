@@ -1,3 +1,4 @@
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { prisma } from "../prisma";
 import { hashPassword, comparePassword } from "../utils/password";
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from "../utils/jwt";
@@ -5,12 +6,174 @@ import { AppError } from "../middleware/error.middleware";
 import { AuditService } from "./audit.service";
 import { UserRole } from "@prisma/client";
 import { EmailVerificationService } from "./email-verification.service";
+import { ENV } from "../config/env";
+import { sendEmailSafely } from "../utils/email";
+
+const passwordResetMessage = "If an account exists for that email, a password reset link has been sent.";
+
+function invalidResetTokenError(): AppError {
+  const error: AppError = new Error("Invalid or expired password reset link.");
+  error.statusCode = 400;
+  return error;
+}
 
 function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
 export class AuthService {
+  static async requestPasswordReset(email: string) {
+    const user = await prisma.user.findUnique({
+      where: { email: normalizeEmail(email) },
+      select: { id: true, email: true },
+    });
+
+    if (user) {
+      const token = randomBytes(32).toString("hex");
+      const tokenHash = createHash("sha256").update(token).digest("hex");
+      const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+
+      await prisma.$transaction(async (tx) => {
+        await tx.passwordResetToken.updateMany({
+          where: { userId: user.id, usedAt: null },
+          data: { usedAt: new Date() },
+        });
+        await tx.passwordResetToken.create({
+          data: { userId: user.id, tokenHash, expiresAt },
+        });
+      });
+
+      const resetUrl = `${ENV.FRONTEND_URL}/reset-password?token=${encodeURIComponent(token)}`;
+      try {
+        await sendEmailSafely({
+          to: user.email,
+          subject: "Reset your Lostly password",
+          text: `Use this link to reset your password. It expires in 60 minutes:\n${resetUrl}`,
+        });
+      } catch (error: unknown) {
+        console.error(
+          "[AuthService] Password reset email delivery failed.",
+          error instanceof Error ? error.name : "UnknownError",
+        );
+      }
+    }
+
+    return {
+      success: true,
+      message: passwordResetMessage,
+      data: {},
+    };
+  }
+
+  static async resetPassword(data: { token: string; newPassword: string }) {
+    const tokenHash = createHash("sha256").update(data.token).digest("hex");
+    const storedToken = await prisma.passwordResetToken.findUnique({
+      where: { tokenHash },
+    });
+    const suppliedHash = Buffer.from(tokenHash, "hex");
+    const storedHash = storedToken
+      ? Buffer.from(storedToken.tokenHash, "hex")
+      : Buffer.alloc(suppliedHash.length);
+    const hashesMatch =
+      storedHash.length === suppliedHash.length &&
+      timingSafeEqual(storedHash, suppliedHash);
+
+    if (
+      !storedToken ||
+      !hashesMatch ||
+      storedToken.usedAt !== null ||
+      storedToken.expiresAt <= new Date()
+    ) {
+      throw invalidResetTokenError();
+    }
+
+    const password = await hashPassword(data.newPassword);
+    const now = new Date();
+    await prisma.$transaction(async (tx) => {
+      const consumed = await tx.passwordResetToken.updateMany({
+        where: {
+          id: storedToken.id,
+          usedAt: null,
+          expiresAt: { gt: now },
+        },
+        data: { usedAt: now },
+      });
+      if (consumed.count !== 1) {
+        throw invalidResetTokenError();
+      }
+      await tx.user.update({
+        where: { id: storedToken.userId },
+        data: { password },
+      });
+      await tx.refreshToken.deleteMany({
+        where: { userId: storedToken.userId },
+      });
+      await AuditService.log({
+        actorId: null,
+        action: "PASSWORD_RESET",
+        targetType: "USER",
+        targetId: storedToken.userId,
+        description: "User password reset",
+      }, tx);
+    });
+
+    return { success: true, message: "Password reset successfully." };
+  }
+
+  static async changePassword(
+    userId: string,
+    data: { currentPassword: string; newPassword: string },
+    currentRefreshToken?: string,
+    ip?: string,
+  ) {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { password: true },
+    });
+    if (!user || !(await comparePassword(data.currentPassword, user.password))) {
+      const error: AppError = new Error("Current password is incorrect.");
+      error.statusCode = 400;
+      throw error;
+    }
+    if (await comparePassword(data.newPassword, user.password)) {
+      const error: AppError = new Error("New password must be different from the current password.");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const password = await hashPassword(data.newPassword);
+    const retainedToken = currentRefreshToken
+      ? await prisma.refreshToken.findFirst({
+          where: {
+            token: currentRefreshToken,
+            userId,
+            expiresAt: { gt: new Date() },
+          },
+          select: { id: true },
+        })
+      : null;
+
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: userId }, data: { password } });
+      await tx.refreshToken.deleteMany({
+        where: {
+          userId,
+          ...(retainedToken ? { id: { not: retainedToken.id } } : {}),
+        },
+      });
+      await AuditService.log({
+        actorId: userId,
+        action: "PASSWORD_CHANGED",
+        targetType: "USER",
+        targetId: userId,
+        description: "User changed password",
+        ip,
+      }, tx);
+    });
+
+    return { success: true, message: "Password changed successfully." };
+  }
+
   static async issueTokenSet(user: { id: string; email: string; name: string; profileImage?: string | null; createdAt: Date }) {
     const accessToken = signAccessToken({ userId: user.id, email: user.email });
     const refreshToken = signRefreshToken({ userId: user.id, email: user.email });
@@ -135,17 +298,6 @@ export class AuthService {
     return this.issueTokenSet(user);
   }
 
-    await AuditService.logSafely({
-      actorId: user.id,
-      action: "USER_REGISTERED",
-      targetType: "USER",
-      targetId: user.id,
-      description: "User registered",
-      metadata: {},
-      ip,
-    });
-
-    return { user, accessToken, refreshToken };
   static async resendVerification(email: string) {
     await EmailVerificationService.resendVerification(email);
     return {

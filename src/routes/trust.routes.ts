@@ -4,14 +4,20 @@ import { UserRole } from "@prisma/client";
 import { authMiddleware, requireRole } from "../middleware/auth.middleware";
 import { validateRequest } from "../middleware/validate.middleware";
 import { TrustController } from "../controllers/trust.controller";
+import { StaffController } from "../controllers/staff.controller";
 import {
   adminTrustReviewSchema,
   adminTrustStatusSchema,
+  createStaffNoteSchema,
   reportUserSchema,
   reportUserParamsSchema,
   suspiciousActivityParamsSchema,
   suspiciousActivityQuerySchema,
   suspiciousActivityReviewSchema,
+  staffNotesQuerySchema,
+  staffTrustOverviewQuerySchema,
+  staffUserParamsSchema,
+  staffUsersQuerySchema,
   trustHistoryQuerySchema,
   trustUserParamsSchema,
 } from "../validators/trust.validator";
@@ -23,6 +29,49 @@ const reportLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
 });
+
+router.get(
+  "/staff/overview",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  StaffController.getOverview,
+);
+router.get(
+  "/staff/users",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(staffUsersQuerySchema, "query"),
+  StaffController.listUsers,
+);
+router.get(
+  "/staff/trust-overview",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(staffTrustOverviewQuerySchema, "query"),
+  StaffController.getTrustOverview,
+);
+router.get(
+  "/staff/users/:id",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(staffUserParamsSchema, "params"),
+  validateRequest(staffUsersQuerySchema.pick({ page: true, pageSize: true }), "query"),
+  StaffController.getUser,
+);
+router.get(
+  "/staff/notes",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(staffNotesQuerySchema, "query"),
+  StaffController.listNotes,
+);
+router.post(
+  "/staff/notes",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(createStaffNoteSchema),
+  StaffController.addNote,
+);
 
 router.get("/trust/me", authMiddleware, TrustController.getMe);
 router.get(
