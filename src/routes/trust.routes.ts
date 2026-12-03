@@ -6,6 +6,7 @@ import { validateRequest } from "../middleware/validate.middleware";
 import { TrustController } from "../controllers/trust.controller";
 import { StaffController } from "../controllers/staff.controller";
 import { StaffReportController } from "../controllers/staff-report.controller";
+import { StaffClaimController } from "../controllers/staff-claim.controller";
 import {
   adminTrustReviewSchema,
   adminTrustStatusSchema,
@@ -27,6 +28,11 @@ import {
   staffReportListSchema,
   staffReportParamsSchema,
 } from "../validators/staff-report.validator";
+import {
+  staffClaimActionSchema,
+  staffClaimListSchema,
+  staffClaimParamsSchema,
+} from "../validators/staff-claim.validator";
 
 const router = Router();
 const reportLimiter = rateLimit({
@@ -57,6 +63,28 @@ router.patch(
   validateRequest(staffReportParamsSchema, "params"),
   validateRequest(staffReportActionSchema),
   StaffReportController.update,
+);
+router.get(
+  "/staff/claims",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(staffClaimListSchema, "query"),
+  StaffClaimController.list,
+);
+router.get(
+  "/staff/claims/:id",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(staffClaimParamsSchema, "params"),
+  StaffClaimController.getById,
+);
+router.patch(
+  "/staff/claims/:id",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(staffClaimParamsSchema, "params"),
+  validateRequest(staffClaimActionSchema),
+  StaffClaimController.update,
 );
 
 router.get(
