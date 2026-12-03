@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
 
 const mocks = vi.hoisted(() => ({
   prisma: {
@@ -118,6 +119,13 @@ describe("AuthService email verification", () => {
       refreshToken: "refresh-token",
     });
     expect(mocks.prisma.refreshToken.create).toHaveBeenCalled();
+    expect(mocks.prisma.refreshToken.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          token: createHash("sha256").update("refresh-token").digest("hex"),
+        }),
+      }),
+    );
   });
 
   it("issues tokens after successful email verification", async () => {
