@@ -5,6 +5,9 @@ import { authMiddleware, requireRole } from "../middleware/auth.middleware";
 import { validateRequest } from "../middleware/validate.middleware";
 import { TrustController } from "../controllers/trust.controller";
 import { StaffController } from "../controllers/staff.controller";
+import { StaffReportController } from "../controllers/staff-report.controller";
+import { StaffClaimController } from "../controllers/staff-claim.controller";
+import { StaffMatchController } from "../controllers/staff-match.controller";
 import {
   adminTrustReviewSchema,
   adminTrustStatusSchema,
@@ -21,6 +24,17 @@ import {
   trustHistoryQuerySchema,
   trustUserParamsSchema,
 } from "../validators/trust.validator";
+import {
+  staffReportActionSchema,
+  staffReportListSchema,
+  staffReportParamsSchema,
+} from "../validators/staff-report.validator";
+import {
+  staffClaimActionSchema,
+  staffClaimListSchema,
+  staffClaimParamsSchema,
+} from "../validators/staff-claim.validator";
+import { staffMatchListSchema } from "../validators/staff-match.validator";
 
 const router = Router();
 const reportLimiter = rateLimit({
@@ -29,6 +43,58 @@ const reportLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
 });
+
+router.get(
+  "/staff/reports",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(staffReportListSchema, "query"),
+  StaffReportController.list,
+);
+router.get(
+  "/staff/reports/:id",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(staffReportParamsSchema, "params"),
+  StaffReportController.getById,
+);
+router.patch(
+  "/staff/reports/:id",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(staffReportParamsSchema, "params"),
+  validateRequest(staffReportActionSchema),
+  StaffReportController.update,
+);
+router.get(
+  "/staff/claims",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(staffClaimListSchema, "query"),
+  StaffClaimController.list,
+);
+router.get(
+  "/staff/claims/:id",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(staffClaimParamsSchema, "params"),
+  StaffClaimController.getById,
+);
+router.patch(
+  "/staff/claims/:id",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(staffClaimParamsSchema, "params"),
+  validateRequest(staffClaimActionSchema),
+  StaffClaimController.update,
+);
+router.get(
+  "/staff/matches",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(staffMatchListSchema, "query"),
+  StaffMatchController.list,
+);
 
 router.get(
   "/staff/overview",

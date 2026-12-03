@@ -21,6 +21,10 @@ function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
+function hashRefreshToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
 export class AuthService {
   static async requestPasswordReset(email: string) {
     const user = await prisma.user.findUnique({
@@ -145,7 +149,7 @@ export class AuthService {
     const retainedToken = currentRefreshToken
       ? await prisma.refreshToken.findFirst({
           where: {
-            token: currentRefreshToken,
+            token: hashRefreshToken(currentRefreshToken),
             userId,
             expiresAt: { gt: new Date() },
           },
@@ -183,7 +187,7 @@ export class AuthService {
 
     await prisma.refreshToken.create({
       data: {
-        token: refreshToken,
+        token: hashRefreshToken(refreshToken),
         userId: user.id,
         expiresAt,
       },
@@ -373,7 +377,7 @@ export class AuthService {
     }
 
     const storedToken = await prisma.refreshToken.findUnique({
-      where: { token: oldToken },
+      where: { token: hashRefreshToken(oldToken) },
     });
 
     const user = await prisma.user.findUnique({
@@ -424,7 +428,7 @@ export class AuthService {
 
     await prisma.refreshToken.create({
       data: {
-        token: newRefreshToken,
+        token: hashRefreshToken(newRefreshToken),
         userId: user.id,
         expiresAt,
       },
@@ -440,7 +444,7 @@ export class AuthService {
   static async logout(token?: string) {
     if (token) {
       await prisma.refreshToken.deleteMany({
-        where: { token },
+        where: { token: hashRefreshToken(token) },
       });
     }
     return { success: true };

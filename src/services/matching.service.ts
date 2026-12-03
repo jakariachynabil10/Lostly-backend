@@ -1,10 +1,23 @@
 import { prisma } from "../prisma";
 import { calculateReportSimilarity } from "../utils/similarity";
-import { ClaimStatus, ReportType, ReportStatus } from "@prisma/client";
+import {
+  ClaimStatus,
+  MatchStatus,
+  ReportType,
+  ReportStatus,
+  Prisma,
+} from "@prisma/client";
 import { AuditService } from "./audit.service";
 
+type MatchWithReportSummaries = Prisma.MatchGetPayload<{
+  include: {
+    lostReport: { select: { id: true; userId: true; itemName: true } };
+    foundReport: { select: { id: true; userId: true; itemName: true } };
+  };
+}>;
+
 export class MatchingService {
-  static async runMatchingForReport(reportId: string) {
+  static async runMatchingForReport(reportId: string, minimumScoreToStore = 60) {
     const report = await prisma.itemReport.findUnique({
       where: { id: reportId },
       include: { category: true },
@@ -12,6 +25,7 @@ export class MatchingService {
 
     if (
       !report ||
+      report.status === ReportStatus.REJECTED ||
       report.status === ReportStatus.RESOLVED ||
       report.status === ReportStatus.CLOSED
     ) {
@@ -35,7 +49,7 @@ export class MatchingService {
       },
     });
 
-    const newMatches = [];
+    const newMatches: MatchWithReportSummaries[] = [];
 
     for (const candidate of candidates) {
       const lostReport = report.type === ReportType.LOST ? report : candidate;
@@ -69,7 +83,7 @@ export class MatchingService {
       );
 
       // Threshold: >= 60% is considered a possible/strong match
-      if (result.similarityScore >= 60) {
+      if (result.similarityScore >= minimumScoreToStore) {
         const existingMatch = await prisma.match.findUnique({
           where: {
             lostReportId_foundReportId: {
@@ -140,7 +154,10 @@ export class MatchingService {
   static async getMatchesForReport(reportId: string, userId?: string) {
     const matches = await prisma.match.findMany({
       where: {
+        status: MatchStatus.ACTIVE,
         OR: [{ lostReportId: reportId }, { foundReportId: reportId }],
+        lostReport: { status: { not: ReportStatus.REJECTED } },
+        foundReport: { status: { not: ReportStatus.REJECTED } },
       },
       include: {
         lostReport: {
@@ -212,7 +229,11 @@ export class MatchingService {
   static async getUserMatches(userId: string) {
     const matches = await prisma.match.findMany({
       where: {
-        OR: [{ lostReport: { userId } }, { foundReport: { userId } }],
+        status: MatchStatus.ACTIVE,
+        OR: [
+          { lostReport: { userId, status: { not: ReportStatus.REJECTED } } },
+          { foundReport: { userId, status: { not: ReportStatus.REJECTED } } },
+        ],
       },
       include: {
         lostReport: {

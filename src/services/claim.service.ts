@@ -1,6 +1,7 @@
 import { prisma } from "../prisma";
 import {
   ClaimStatus,
+  MatchStatus,
   ReportStatus,
   NotificationType,
   Prisma,
@@ -11,6 +12,7 @@ import { NotificationService } from "./notification.service";
 import { AuditService } from "./audit.service";
 import { TrustService } from "./trust.service";
 import { SuspiciousActivityService } from "./suspicious-activity.service";
+import { SettingsService } from "./settings.service";
 
 export interface CreateClaimInput {
   matchId: string;
@@ -149,6 +151,7 @@ export class ClaimService {
    * Create a new claim against a match
    */
   static async createClaim(claimantId: string, input: CreateClaimInput) {
+    const settings = await SettingsService.getSettings();
     const claimant = await prisma.user.findUnique({
       where: { id: claimantId },
       select: { trustStatus: true },
@@ -178,6 +181,16 @@ export class ClaimService {
     if (!match) {
       const err: AppError = new Error("Match candidate not found");
       err.statusCode = 404;
+      throw err;
+    }
+
+    if (
+      match.status === MatchStatus.DISMISSED ||
+      match.lostReport.status === ReportStatus.REJECTED ||
+      match.foundReport.status === ReportStatus.REJECTED
+    ) {
+      const err: AppError = new Error("This match is no longer available for claims");
+      err.statusCode = 400;
       throw err;
     }
 
@@ -227,9 +240,9 @@ export class ClaimService {
         },
       });
 
-      if (activeClaimsCount >= 5) {
+      if (activeClaimsCount >= settings.MAX_ACTIVE_CLAIMS_PER_USER) {
         const err: AppError = new Error(
-          "Active claim limit reached (maximum 5 concurrent active claims allowed). Please await resolution of existing claims.",
+          `Active claim limit reached (maximum ${settings.MAX_ACTIVE_CLAIMS_PER_USER} concurrent active claims allowed). Please await resolution of existing claims.`,
         );
         err.statusCode = 400;
         throw err;

@@ -236,7 +236,9 @@ describe("password reset and settings password APIs", () => {
       where: { userId: user.id },
     });
     expect(remaining.map((token) => token.token)).toEqual([
-      firstLogin.body.data.refreshToken,
+      createHash("sha256")
+        .update(firstLogin.body.data.refreshToken as string)
+        .digest("hex"),
     ]);
     const audit = await prisma.auditLog.findFirst({
       where: { action: "PASSWORD_CHANGED", targetId: user.id },

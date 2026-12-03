@@ -28,6 +28,7 @@ const { tx, prismaMock, notificationMock } = vi.hoisted(() => {
       claim: { findUnique: vi.fn() },
       user: { findUnique: vi.fn() },
       match: { findUnique: vi.fn() },
+      systemSetting: { findMany: vi.fn().mockResolvedValue([]) },
       auditLog: { create: vi.fn() },
       $transaction: vi.fn(
         async (callback: (client: typeof tx) => unknown, _options?: unknown) =>
@@ -45,6 +46,7 @@ vi.mock("../src/services/notification.service", () => ({
 
 import { ClaimService } from "../src/services/claim.service";
 import { SuspiciousActivityService } from "../src/services/suspicious-activity.service";
+import { SettingsService } from "../src/services/settings.service";
 
 function claimFixture(status: ClaimStatus) {
   return {
@@ -84,6 +86,8 @@ function matchFixture(lostOwnerId = "claimant-1", foundOwnerId = "finder-1") {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  prismaMock.systemSetting.findMany.mockResolvedValue([]);
+  SettingsService.invalidateCache();
   vi.spyOn(SuspiciousActivityService, "afterClaimCreated").mockResolvedValue(
     undefined,
   );
@@ -484,6 +488,35 @@ it("keeps a cancellation successful when its trust hook throws", async () => {
 });
 
 describe("ClaimService.createClaim", () => {
+  it("uses the configured active-claim limit", async () => {
+    prismaMock.systemSetting.findMany.mockResolvedValue([
+      { key: "MAX_ACTIVE_CLAIMS_PER_USER", value: 2 },
+    ]);
+    SettingsService.invalidateCache();
+    prismaMock.match.findUnique.mockResolvedValue({
+      id: "match-1",
+      lostReportId: "lost-1",
+      foundReportId: "found-1",
+      lostReport: {
+        userId: "claimant-1",
+        status: ReportStatus.MATCH_FOUND,
+        user: { name: "A" },
+      },
+      foundReport: {
+        userId: "finder-1",
+        status: ReportStatus.MATCH_FOUND,
+        itemName: "Wallet",
+        user: { name: "B" },
+      },
+    });
+    tx.claim.count.mockResolvedValue(2);
+
+    await expect(
+      ClaimService.createClaim("claimant-1", { matchId: "match-1" }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    expect(tx.claim.findFirst).not.toHaveBeenCalled();
+  });
+
   it("rejects a claimant who does not own the lost report", async () => {
     prismaMock.match.findUnique.mockResolvedValue(
       matchFixture("different-user", "finder-1"),

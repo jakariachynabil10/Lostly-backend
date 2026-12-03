@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
 import { AccountStatus, TrustStatus, UserRole } from "@prisma/client";
 
 const {
@@ -135,6 +136,11 @@ describe("registration and profile validation", () => {
     await expect(AuthService.refreshToken(token)).rejects.toMatchObject({
       message: "This account cannot sign in",
       responseCode: "ACCOUNT_RESTRICTED",
+    });
+    expect(refreshFindUnique).toHaveBeenCalledWith({
+      where: {
+        token: createHash("sha256").update(token).digest("hex"),
+      },
     });
     expect(refreshDeleteMany).toHaveBeenCalledWith({
       where: { userId: "user-1" },
