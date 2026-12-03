@@ -5,8 +5,16 @@ import {
   MatchStatus,
   ReportType,
   ReportStatus,
+  Prisma,
 } from "@prisma/client";
 import { AuditService } from "./audit.service";
+
+type MatchWithReportSummaries = Prisma.MatchGetPayload<{
+  include: {
+    lostReport: { select: { id: true; userId: true; itemName: true } };
+    foundReport: { select: { id: true; userId: true; itemName: true } };
+  };
+}>;
 
 export class MatchingService {
   static async runMatchingForReport(reportId: string, minimumScoreToStore = 60) {
@@ -41,7 +49,7 @@ export class MatchingService {
       },
     });
 
-    const newMatches = [];
+    const newMatches: MatchWithReportSummaries[] = [];
 
     for (const candidate of candidates) {
       const lostReport = report.type === ReportType.LOST ? report : candidate;
