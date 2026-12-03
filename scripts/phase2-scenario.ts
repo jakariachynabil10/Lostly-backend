@@ -3,11 +3,44 @@ import { app } from "../src/app";
 import { prisma } from "../src/prisma";
 import { hashPassword } from "../src/utils/password";
 
-interface ApiResponse {
+interface ApiResponse<T> {
   success: boolean;
   message?: string;
-  data?: any;
+  data: T;
   errors?: unknown[];
+}
+
+interface ScenarioReport {
+  id: string;
+  status?: string;
+}
+
+interface ScenarioMatch {
+  id: string;
+  myItem: { id: string };
+  claim?: { id: string; status: string };
+  claimsReceivedCount?: number;
+}
+
+interface ScenarioNotification {
+  type: string;
+}
+
+interface ScenarioQuestion {
+  id: string;
+}
+
+interface ScenarioAnswer {
+  id: string;
+}
+
+interface ScenarioClaim {
+  id: string;
+}
+
+interface ScenarioClaimDetails {
+  claimant: { email?: string };
+  finder: { email?: string };
 }
 
 async function main() {
@@ -24,12 +57,12 @@ async function main() {
       throw new Error("Unable to start scenario server");
     const baseUrl = `http://127.0.0.1:${address.port}/api`;
 
-    async function call(
+    async function call<T = unknown>(
       method: string,
       path: string,
       token?: string,
       body?: unknown,
-    ): Promise<{ status: number; payload: ApiResponse }> {
+    ): Promise<{ status: number; payload: ApiResponse<T> }> {
       const response = await fetch(`${baseUrl}${path}`, {
         method,
         headers: {
@@ -40,15 +73,15 @@ async function main() {
       });
       return {
         status: response.status,
-        payload: (await response.json()) as ApiResponse,
+        payload: (await response.json()) as ApiResponse<T>,
       };
     }
 
-    function requireStatus(
-      result: { status: number; payload: ApiResponse },
+    function requireStatus<T>(
+      result: { status: number; payload: ApiResponse<T> },
       expected: number,
       label: string,
-    ) {
+    ): ApiResponse<T> {
       if (result.status !== expected) {
         throw new Error(
           `${label}: expected ${expected}, received ${result.status}: ${JSON.stringify(result.payload)}`,
@@ -59,7 +92,7 @@ async function main() {
 
     const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     async function createScenarioUser(letter: string) {
-      const email = `phase2-${letter.toLowerCase()}-${suffix}@example.test`;
+      const email = `f6+phase2-${letter.toLowerCase()}-${suffix}@example.test`;
       const password = "Scenario-pass-2026";
       const user = await prisma.user.create({
         data: {
@@ -73,7 +106,12 @@ async function main() {
       createdUserIds.push(user.id);
 
       const login = requireStatus(
-        await call("POST", "/auth/login", undefined, { email, password }),
+        await call<{ accessToken: string }>(
+          "POST",
+          "/auth/login",
+          undefined,
+          { email, password },
+        ),
         200,
         `login ${letter}`,
       );
@@ -111,7 +149,7 @@ async function main() {
     };
 
     const lostReport = requireStatus(
-      await call("POST", "/reports", a.token, {
+      await call<ScenarioReport>("POST", "/reports", a.token, {
         ...reportDetails,
         type: "LOST",
       }),
@@ -119,7 +157,7 @@ async function main() {
       "create A lost report",
     ).data;
     const foundReport = requireStatus(
-      await call("POST", "/reports", b.token, {
+      await call<ScenarioReport>("POST", "/reports", b.token, {
         ...reportDetails,
         type: "FOUND",
       }),
@@ -128,13 +166,11 @@ async function main() {
     ).data;
 
     const aMatches = requireStatus(
-      await call("GET", "/matches/my", a.token),
+      await call<ScenarioMatch[]>("GET", "/matches/my", a.token),
       200,
       "A matches",
     ).data;
-    const match = aMatches.find(
-      (item: any) => item.myItem.id === lostReport.id,
-    );
+    const match = aMatches.find((item) => item.myItem.id === lostReport.id);
     if (!match)
       throw new Error(
         "No match was created for the identical lost/found reports",
@@ -147,22 +183,26 @@ async function main() {
     }
 
     const aNotifications = requireStatus(
-      await call("GET", "/notifications", a.token),
+      await call<{ notifications: ScenarioNotification[] }>(
+        "GET",
+        "/notifications",
+        a.token,
+      ),
       200,
       "A notifications",
     ).data.notifications;
     const bNotifications = requireStatus(
-      await call("GET", "/notifications", b.token),
+      await call<{ notifications: ScenarioNotification[] }>(
+        "GET",
+        "/notifications",
+        b.token,
+      ),
       200,
       "B notifications",
     ).data.notifications;
     const matchNotificationsReceived = {
-      A: aNotifications.some(
-        (notification: any) => notification.type === "MATCH_FOUND",
-      ),
-      B: bNotifications.some(
-        (notification: any) => notification.type === "MATCH_FOUND",
-      ),
+      A: aNotifications.some((notification) => notification.type === "MATCH_FOUND"),
+      B: bNotifications.some((notification) => notification.type === "MATCH_FOUND"),
     };
     if (!matchNotificationsReceived.A || !matchNotificationsReceived.B) {
       throw new Error(
@@ -171,7 +211,7 @@ async function main() {
     }
 
     const claim = requireStatus(
-      await call("POST", "/claims", a.token, { matchId: match.id }),
+      await call<ScenarioClaim>("POST", "/claims", a.token, { matchId: match.id }),
       201,
       "A creates claim",
     ).data;
@@ -198,19 +238,19 @@ async function main() {
       );
     }
     const [claimantMatches, finderMatches] = await Promise.all([
-      call("GET", "/matches/my", a.token),
-      call("GET", "/matches/my", b.token),
+      call<ScenarioMatch[]>("GET", "/matches/my", a.token),
+      call<ScenarioMatch[]>("GET", "/matches/my", b.token),
     ]);
     const claimantMatchInfo = requireStatus(
       claimantMatches,
       200,
       "A match claim summary",
-    ).data.find((item: any) => item.id === match.id)?.claim;
+    ).data.find((item) => item.id === match.id)?.claim;
     const finderMatchInfo = requireStatus(
       finderMatches,
       200,
       "B match claim summary",
-    ).data.find((item: any) => item.id === match.id)?.claimsReceivedCount;
+    ).data.find((item) => item.id === match.id)?.claimsReceivedCount;
     if (
       claimantMatchInfo?.id !== claim.id ||
       claimantMatchInfo.status !== "PENDING" ||
@@ -234,7 +274,7 @@ async function main() {
     }
 
     const questions = requireStatus(
-      await call("POST", "/verification/questions", b.token, {
+      await call<ScenarioQuestion[]>("POST", "/verification/questions", b.token, {
         claimId: claim.id,
         questions: ["What is the identifying stitch near the card slot?"],
       }),
@@ -252,7 +292,7 @@ async function main() {
     ).status;
 
     const answers = requireStatus(
-      await call("POST", "/verification/answers", a.token, {
+      await call<ScenarioAnswer[]>("POST", "/verification/answers", a.token, {
         answers: [
           { questionId: questions[0].id, answer: "A red stitched thread" },
         ],
@@ -291,7 +331,7 @@ async function main() {
       "B accepts answer",
     );
     const pendingClaimDetails = requireStatus(
-      await call("GET", `/claims/${claim.id}`, a.token),
+      await call<ScenarioClaimDetails>("GET", `/claims/${claim.id}`, a.token),
       200,
       "A reads pending claim",
     ).data;
@@ -308,8 +348,8 @@ async function main() {
       "B approves claim",
     );
     const [approvedForA, approvedForB] = await Promise.all([
-      call("GET", `/claims/${claim.id}`, a.token),
-      call("GET", `/claims/${claim.id}`, b.token),
+      call<ScenarioClaimDetails>("GET", `/claims/${claim.id}`, a.token),
+      call<ScenarioClaimDetails>("GET", `/claims/${claim.id}`, b.token),
     ]);
     const aClaimDetails = requireStatus(
       approvedForA,
@@ -345,8 +385,8 @@ async function main() {
       "B marks item returned",
     );
     const [resolvedLost, resolvedFound] = await Promise.all([
-      call("GET", `/reports/${lostReport.id}`),
-      call("GET", `/reports/${foundReport.id}`),
+      call<{ report: ScenarioReport }>("GET", `/reports/${lostReport.id}`),
+      call<{ report: ScenarioReport }>("GET", `/reports/${foundReport.id}`),
     ]);
     const bothReportsResolved =
       requireStatus(resolvedLost, 200, "read A report").data.report.status ===
