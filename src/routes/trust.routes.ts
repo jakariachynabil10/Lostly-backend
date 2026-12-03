@@ -7,6 +7,7 @@ import { TrustController } from "../controllers/trust.controller";
 import { StaffController } from "../controllers/staff.controller";
 import { StaffReportController } from "../controllers/staff-report.controller";
 import { StaffClaimController } from "../controllers/staff-claim.controller";
+import { StaffMatchController } from "../controllers/staff-match.controller";
 import {
   adminTrustReviewSchema,
   adminTrustStatusSchema,
@@ -33,6 +34,7 @@ import {
   staffClaimListSchema,
   staffClaimParamsSchema,
 } from "../validators/staff-claim.validator";
+import { staffMatchListSchema } from "../validators/staff-match.validator";
 
 const router = Router();
 const reportLimiter = rateLimit({
@@ -85,6 +87,13 @@ router.patch(
   validateRequest(staffClaimParamsSchema, "params"),
   validateRequest(staffClaimActionSchema),
   StaffClaimController.update,
+);
+router.get(
+  "/staff/matches",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(staffMatchListSchema, "query"),
+  StaffMatchController.list,
 );
 
 router.get(

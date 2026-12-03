@@ -3,6 +3,7 @@ import { UserRole } from "@prisma/client";
 import { AdminController } from "../controllers/admin.controller";
 import { CategoryController } from "../controllers/category.controller";
 import { StaffController } from "../controllers/staff.controller";
+import { StaffMatchController } from "../controllers/staff-match.controller";
 import { authMiddleware, requireRole } from "../middleware/auth.middleware";
 import { validateRequest } from "../middleware/validate.middleware";
 import {
@@ -16,11 +17,28 @@ import {
   createCategorySchema,
   updateCategorySchema,
 } from "../validators/category.validator";
+import {
+  adminMatchActionSchema,
+  recomputeMatchesSchema,
+  staffMatchParamsSchema,
+} from "../validators/staff-match.validator";
 
 const router = Router();
 
 router.use(authMiddleware, requireRole(UserRole.ADMIN));
 router.get("/stats", StaffController.getAdminStats);
+router.patch(
+  "/matches/:id",
+  validateRequest(staffMatchParamsSchema, "params"),
+  validateRequest(adminMatchActionSchema),
+  StaffMatchController.update,
+);
+router.post(
+  "/reports/:id/recompute-matches",
+  validateRequest(staffMatchParamsSchema, "params"),
+  validateRequest(recomputeMatchesSchema),
+  StaffMatchController.recompute,
+);
 router.get("/categories", validateRequest(categoryListQuerySchema, "query"), CategoryController.listAdmin);
 router.post("/categories", validateRequest(createCategorySchema), CategoryController.create);
 router.patch(
