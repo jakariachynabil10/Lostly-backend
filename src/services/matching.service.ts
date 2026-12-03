@@ -1,6 +1,11 @@
 import { prisma } from "../prisma";
 import { calculateReportSimilarity } from "../utils/similarity";
-import { ClaimStatus, ReportType, ReportStatus } from "@prisma/client";
+import {
+  ClaimStatus,
+  MatchStatus,
+  ReportType,
+  ReportStatus,
+} from "@prisma/client";
 import { AuditService } from "./audit.service";
 
 export class MatchingService {
@@ -12,6 +17,7 @@ export class MatchingService {
 
     if (
       !report ||
+      report.status === ReportStatus.REJECTED ||
       report.status === ReportStatus.RESOLVED ||
       report.status === ReportStatus.CLOSED
     ) {
@@ -140,7 +146,10 @@ export class MatchingService {
   static async getMatchesForReport(reportId: string, userId?: string) {
     const matches = await prisma.match.findMany({
       where: {
+        status: MatchStatus.ACTIVE,
         OR: [{ lostReportId: reportId }, { foundReportId: reportId }],
+        lostReport: { status: { not: ReportStatus.REJECTED } },
+        foundReport: { status: { not: ReportStatus.REJECTED } },
       },
       include: {
         lostReport: {
@@ -212,7 +221,11 @@ export class MatchingService {
   static async getUserMatches(userId: string) {
     const matches = await prisma.match.findMany({
       where: {
-        OR: [{ lostReport: { userId } }, { foundReport: { userId } }],
+        status: MatchStatus.ACTIVE,
+        OR: [
+          { lostReport: { userId, status: { not: ReportStatus.REJECTED } } },
+          { foundReport: { userId, status: { not: ReportStatus.REJECTED } } },
+        ],
       },
       include: {
         lostReport: {

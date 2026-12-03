@@ -153,7 +153,12 @@ export class ReportService {
     }
 
     if (filters.status) {
-      where.status = filters.status;
+      where.status = {
+        equals: filters.status,
+        not: ReportStatus.REJECTED,
+      };
+    } else {
+      where.status = { not: ReportStatus.REJECTED };
     }
 
     if (filters.color) {
@@ -233,7 +238,7 @@ export class ReportService {
       },
     });
 
-    if (!report) {
+    if (!report || report.status === ReportStatus.REJECTED) {
       const error: AppError = new Error("Report not found");
       error.statusCode = 404;
       throw error;

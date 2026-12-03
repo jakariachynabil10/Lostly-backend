@@ -1,6 +1,7 @@
 import { prisma } from "../prisma";
 import {
   ClaimStatus,
+  MatchStatus,
   ReportStatus,
   NotificationType,
   Prisma,
@@ -178,6 +179,16 @@ export class ClaimService {
     if (!match) {
       const err: AppError = new Error("Match candidate not found");
       err.statusCode = 404;
+      throw err;
+    }
+
+    if (
+      match.status === MatchStatus.DISMISSED ||
+      match.lostReport.status === ReportStatus.REJECTED ||
+      match.foundReport.status === ReportStatus.REJECTED
+    ) {
+      const err: AppError = new Error("This match is no longer available for claims");
+      err.statusCode = 400;
       throw err;
     }
 

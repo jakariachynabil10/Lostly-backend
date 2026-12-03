@@ -5,6 +5,7 @@ import { authMiddleware, requireRole } from "../middleware/auth.middleware";
 import { validateRequest } from "../middleware/validate.middleware";
 import { TrustController } from "../controllers/trust.controller";
 import { StaffController } from "../controllers/staff.controller";
+import { StaffReportController } from "../controllers/staff-report.controller";
 import {
   adminTrustReviewSchema,
   adminTrustStatusSchema,
@@ -21,6 +22,11 @@ import {
   trustHistoryQuerySchema,
   trustUserParamsSchema,
 } from "../validators/trust.validator";
+import {
+  staffReportActionSchema,
+  staffReportListSchema,
+  staffReportParamsSchema,
+} from "../validators/staff-report.validator";
 
 const router = Router();
 const reportLimiter = rateLimit({
@@ -29,6 +35,29 @@ const reportLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
 });
+
+router.get(
+  "/staff/reports",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(staffReportListSchema, "query"),
+  StaffReportController.list,
+);
+router.get(
+  "/staff/reports/:id",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(staffReportParamsSchema, "params"),
+  StaffReportController.getById,
+);
+router.patch(
+  "/staff/reports/:id",
+  authMiddleware,
+  requireRole(UserRole.MODERATOR, UserRole.ADMIN),
+  validateRequest(staffReportParamsSchema, "params"),
+  validateRequest(staffReportActionSchema),
+  StaffReportController.update,
+);
 
 router.get(
   "/staff/overview",
