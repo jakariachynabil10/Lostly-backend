@@ -7,10 +7,10 @@ import {
   UserRole,
 } from "@prisma/client";
 import { prisma } from "../prisma";
-import { SUSPICIOUS_DETECTION_CONFIG as C } from "../config/suspicious-detection.config";
 import { TrustService } from "./trust.service";
 import { AppError } from "../middleware/error.middleware";
 import { TrustActivityDecision, TrustActor } from "./trust.service";
+import { SettingsService } from "./settings.service";
 
 const riskRank: Record<SuspiciousActivityRisk, number> = {
   LOW: 1,
@@ -159,6 +159,7 @@ export class SuspiciousActivityService {
   }
 
   static async afterClaimCreated(claimantId: string, claimId: string, foundReportId: string) {
+    const settings = await SettingsService.getSettings();
     const since24h = maxDate(
       new Date(Date.now() - 24 * 60 * 60 * 1000),
       await this.reviewedSince(claimantId, SuspiciousActivityType.CLAIM_BURST),
@@ -167,9 +168,9 @@ export class SuspiciousActivityService {
       where: { claimantId, createdAt: { gte: since24h } },
       select: { id: true },
     });
-    if (claims.length >= C.claimBurst24h.high) {
+    if (claims.length >= settings.SUSPICIOUS_CLAIM_BURST_24H_HIGH) {
       await this.upsert(claimantId, SuspiciousActivityType.CLAIM_BURST, "HIGH", "High claim creation burst detected", { count: claims.length, claimIds: claims.map((c) => c.id), window: "24h" });
-    } else if (claims.length >= C.claimBurst24h.medium) {
+    } else if (claims.length >= settings.SUSPICIOUS_CLAIM_BURST_24H_MEDIUM) {
       await this.upsert(claimantId, SuspiciousActivityType.CLAIM_BURST, "MEDIUM", "Claim creation burst detected", { count: claims.length, claimIds: claims.map((c) => c.id), window: "24h" });
     }
 
@@ -187,8 +188,21 @@ export class SuspiciousActivityService {
         where: { claimantId, createdAt: { gte: newAccountSince } },
         select: { id: true },
       });
-      if (hours < C.newAccountHours && newAccountClaims.length >= C.newAccountClaims) {
-        await this.upsert(claimantId, SuspiciousActivityType.NEW_ACCOUNT_CLAIMS, "MEDIUM", "New account has multiple claims", { count: newAccountClaims.length, claimIds: newAccountClaims.map((c) => c.id), window: "account age <48h" });
+      if (
+        hours < settings.SUSPICIOUS_NEW_ACCOUNT_HOURS &&
+        newAccountClaims.length >= settings.SUSPICIOUS_NEW_ACCOUNT_CLAIMS
+      ) {
+        await this.upsert(
+          claimantId,
+          SuspiciousActivityType.NEW_ACCOUNT_CLAIMS,
+          "MEDIUM",
+          "New account has multiple claims",
+          {
+            count: newAccountClaims.length,
+            claimIds: newAccountClaims.map((c) => c.id),
+            window: `account age <${settings.SUSPICIOUS_NEW_ACCOUNT_HOURS}h`,
+          },
+        );
       }
     }
 
@@ -206,12 +220,13 @@ export class SuspiciousActivityService {
       select: { claimantId: true, id: true },
     });
     const distinct = new Set(foundClaims.map((c) => c.claimantId));
-    if (distinct.size >= C.multipleClaimsOnItem) {
+    if (distinct.size >= settings.SUSPICIOUS_MULTIPLE_CLAIMS_ON_ITEM) {
       await this.upsert(claimantId, SuspiciousActivityType.MULTIPLE_CLAIMS_ON_ITEM, "LOW", "Multiple claimants claimed the same found report", { count: distinct.size, claimIds: foundClaims.map((c) => c.id), window: "all" }, foundReportId);
     }
   }
 
   static async afterClaimRejected(claimantId: string) {
+    const settings = await SettingsService.getSettings();
     const since = maxDate(
       new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
       await this.reviewedSince(
@@ -223,14 +238,15 @@ export class SuspiciousActivityService {
       where: { claimantId, status: ClaimStatus.REJECTED, updatedAt: { gte: since } },
       select: { id: true },
     });
-    if (rejected.length >= C.repeatedRejections7d.high) {
+    if (rejected.length >= settings.SUSPICIOUS_REJECTIONS_7D_HIGH) {
       await this.upsert(claimantId, SuspiciousActivityType.REPEATED_REJECTIONS, "HIGH", "Repeated claim rejections detected", { count: rejected.length, claimIds: rejected.map((c) => c.id), window: "7d" });
-    } else if (rejected.length >= C.repeatedRejections7d.medium) {
+    } else if (rejected.length >= settings.SUSPICIOUS_REJECTIONS_7D_MEDIUM) {
       await this.upsert(claimantId, SuspiciousActivityType.REPEATED_REJECTIONS, "MEDIUM", "Repeated claim rejections detected", { count: rejected.length, claimIds: rejected.map((c) => c.id), window: "7d" });
     }
   }
 
   static async afterAnswerRejected(claimantId: string) {
+    const settings = await SettingsService.getSettings();
     const since = maxDate(
       new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
       await this.reviewedSince(
@@ -242,14 +258,19 @@ export class SuspiciousActivityService {
       where: { userId: claimantId, createdAt: { gte: since } },
       select: { claimId: true },
     });
-    if (rejected.length >= C.repeatedFailedVerification7d.high) {
+    if (
+      rejected.length >= settings.SUSPICIOUS_FAILED_VERIFICATION_7D_HIGH
+    ) {
       await this.upsert(claimantId, SuspiciousActivityType.REPEATED_FAILED_VERIFICATION, "HIGH", "Repeated failed verification answers detected", { count: rejected.length, claimIds: [...new Set(rejected.map((r) => r.claimId))], window: "7d" });
-    } else if (rejected.length >= C.repeatedFailedVerification7d.medium) {
+    } else if (
+      rejected.length >= settings.SUSPICIOUS_FAILED_VERIFICATION_7D_MEDIUM
+    ) {
       await this.upsert(claimantId, SuspiciousActivityType.REPEATED_FAILED_VERIFICATION, "MEDIUM", "Repeated failed verification answers detected", { count: rejected.length, claimIds: [...new Set(rejected.map((r) => r.claimId))], window: "7d" });
     }
   }
 
   static async afterUserReported(reportedUserId: string, claimId: string, reporterId: string) {
+    const settings = await SettingsService.getSettings();
     const since = maxDate(
       new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
       await this.reviewedSince(reportedUserId, SuspiciousActivityType.USER_REPORTED),
@@ -259,7 +280,7 @@ export class SuspiciousActivityService {
       select: { reporterId: true, claimId: true },
     });
     const distinct = new Set(reports.map((r) => r.reporterId));
-    if (distinct.size >= C.userReported30d) {
+    if (distinct.size >= settings.SUSPICIOUS_USER_REPORTED_30D) {
       await this.upsert(reportedUserId, SuspiciousActivityType.USER_REPORTED, "MEDIUM", "Multiple users reported this account", { count: distinct.size, claimIds: [...new Set(reports.map((r) => r.claimId))], window: "30d" });
     }
   }

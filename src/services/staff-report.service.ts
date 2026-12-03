@@ -11,6 +11,7 @@ import { AppError } from "../middleware/error.middleware";
 import { AuditService } from "./audit.service";
 import { TrustService } from "./trust.service";
 import { MatchingService } from "./matching.service";
+import { SettingsService } from "./settings.service";
 import { maskEmail } from "../utils/mask-email";
 
 const openClaimStatuses = [
@@ -246,7 +247,11 @@ export class StaffReportService {
       });
     }
     if (input.action === "restore") {
-      await MatchingService.runMatchingForReport(reportId);
+      const settings = await SettingsService.getSettings();
+      await MatchingService.runMatchingForReport(
+        reportId,
+        settings.MIN_MATCH_SCORE_TO_STORE,
+      );
     }
     return result.report;
   }

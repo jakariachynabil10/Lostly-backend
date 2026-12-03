@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { MatchingService } from "../services/matching.service";
 import { AuthenticatedRequest } from "../types";
+import { SettingsService } from "../services/settings.service";
 
 export class MatchController {
   static async getMatchesForReport(
@@ -52,7 +53,11 @@ export class MatchController {
   ) {
     try {
       const { reportId } = req.params;
-      const matches = await MatchingService.runMatchingForReport(reportId);
+      const settings = await SettingsService.getSettings();
+      const matches = await MatchingService.runMatchingForReport(
+        reportId,
+        settings.MIN_MATCH_SCORE_TO_STORE,
+      );
       res.json({
         success: true,
         message: `Matching process completed. Found ${matches.length} matches.`,

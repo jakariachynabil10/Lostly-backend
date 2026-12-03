@@ -24,6 +24,8 @@ import {
 } from "../validators/staff-match.validator";
 import { AnalyticsController } from "../controllers/analytics.controller";
 import { analyticsQuerySchema } from "../validators/analytics.validator";
+import { SettingsController } from "../controllers/settings.controller";
+import { updateSettingsSchema } from "../validators/settings.validator";
 
 const router = Router();
 
@@ -33,6 +35,12 @@ router.get(
   "/analytics",
   validateRequest(analyticsQuerySchema, "query"),
   AnalyticsController.get,
+);
+router.get("/settings", SettingsController.get);
+router.patch(
+  "/settings",
+  validateRequest(updateSettingsSchema),
+  SettingsController.update,
 );
 router.patch(
   "/matches/:id",

@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => {
     tx,
     prisma: {
       itemReport: { findMany: vi.fn(), count: vi.fn(), findUnique: vi.fn() },
+      systemSetting: { findMany: vi.fn().mockResolvedValue([]) },
       $transaction: vi.fn(),
     },
     applyEvent: vi.fn(),

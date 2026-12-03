@@ -5,11 +5,12 @@ import {
   MatchStatus,
   ReportType,
   ReportStatus,
+  Prisma,
 } from "@prisma/client";
 import { AuditService } from "./audit.service";
 
 export class MatchingService {
-  static async runMatchingForReport(reportId: string) {
+  static async runMatchingForReport(reportId: string, minimumScoreToStore = 60) {
     const report = await prisma.itemReport.findUnique({
       where: { id: reportId },
       include: { category: true },
@@ -75,7 +76,16 @@ export class MatchingService {
       );
 
       // Threshold: >= 60% is considered a possible/strong match
-      if (result.similarityScore >= 60) {
+      if (result.similarityScore >= minimumScoreToStore) {
+        const matchingFactors: Prisma.InputJsonArray =
+          result.matchingFactors.map((factor): Prisma.InputJsonObject => ({
+            factor: factor.factor,
+            weight: factor.weight,
+            score: factor.score,
+            earned: factor.earned,
+            matched: factor.matched,
+            details: factor.details,
+          }));
         const existingMatch = await prisma.match.findUnique({
           where: {
             lostReportId_foundReportId: {
@@ -94,13 +104,13 @@ export class MatchingService {
           },
           update: {
             similarityScore: result.similarityScore,
-            matchingFactors: result.matchingFactors as any,
+            matchingFactors,
           },
           create: {
             lostReportId: lostReport.id,
             foundReportId: foundReport.id,
             similarityScore: result.similarityScore,
-            matchingFactors: result.matchingFactors as any,
+            matchingFactors,
           },
           include: {
             lostReport: { select: { id: true, userId: true, itemName: true } },

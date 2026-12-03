@@ -12,6 +12,7 @@ const { prismaMock, trustMock } = vi.hoisted(() => ({
       update: vi.fn(),
     },
     notification: { create: vi.fn() },
+    systemSetting: { findMany: vi.fn().mockResolvedValue([]) },
   },
   trustMock: { applyEvent: vi.fn().mockResolvedValue({}) },
 }));
@@ -23,10 +24,13 @@ vi.mock("../src/services/trust.service", () => ({
 
 import { SuspiciousActivityService } from "../src/services/suspicious-activity.service";
 import { SUSPICIOUS_DETECTION_CONFIG } from "../src/config/suspicious-detection.config";
+import { SettingsService } from "../src/services/settings.service";
 
 describe("SuspiciousActivityService", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    prismaMock.systemSetting.findMany.mockResolvedValue([]);
+    SettingsService.invalidateCache();
     prismaMock.claim.findMany.mockResolvedValue([]);
     prismaMock.failedVerificationAttempt.findMany.mockResolvedValue([]);
     prismaMock.userReport.findMany.mockResolvedValue([]);
@@ -93,6 +97,29 @@ describe("SuspiciousActivityService", () => {
       expect.objectContaining({
         data: expect.objectContaining({
           userId: "user-1",
+          type: "REPEATED_REJECTIONS",
+          riskLevel: "MEDIUM",
+        }),
+      }),
+    );
+  });
+
+  it("uses configured suspicious-activity thresholds", async () => {
+    prismaMock.systemSetting.findMany.mockResolvedValue([
+      { key: "SUSPICIOUS_REJECTIONS_7D_MEDIUM", value: 2 },
+      { key: "SUSPICIOUS_REJECTIONS_7D_HIGH", value: 5 },
+    ]);
+    SettingsService.invalidateCache();
+    prismaMock.claim.findMany.mockResolvedValue([
+      { id: "claim-1" },
+      { id: "claim-2" },
+    ]);
+
+    await SuspiciousActivityService.afterClaimRejected("user-1");
+
+    expect(prismaMock.suspiciousActivity.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
           type: "REPEATED_REJECTIONS",
           riskLevel: "MEDIUM",
         }),

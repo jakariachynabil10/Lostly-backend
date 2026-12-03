@@ -10,6 +10,7 @@ import { AppError } from "../middleware/error.middleware";
 import { MatchingService } from "./matching.service";
 import { NotificationService } from "./notification.service";
 import { AuditService } from "./audit.service";
+import { SettingsService } from "./settings.service";
 
 // report service
 
@@ -87,7 +88,11 @@ export class ReportService {
     });
 
     // Run matching engine asynchronously or synchronously
-    const matches = await MatchingService.runMatchingForReport(report.id);
+    const settings = await SettingsService.getSettings();
+    const matches = await MatchingService.runMatchingForReport(
+      report.id,
+      settings.MIN_MATCH_SCORE_TO_STORE,
+    );
     await AuditService.logSafely({
       actorId: userId,
       action: "REPORT_CREATED",
@@ -100,13 +105,13 @@ export class ReportService {
 
     // Notify both lost and found owners for matches of 75% or higher
     for (const match of matches) {
-      if (match.similarityScore >= 75) {
-        const lostReportOwner = (match as any).lostReport?.userId;
-        const foundReportOwner = (match as any).foundReport?.userId;
+      if (match.similarityScore >= settings.MATCH_NOTIFY_THRESHOLD) {
+        const lostReportOwner = match.lostReport?.userId;
+        const foundReportOwner = match.foundReport?.userId;
         const lostItemName =
-          (match as any).lostReport?.itemName || report.itemName;
+          match.lostReport?.itemName || report.itemName;
         const foundItemName =
-          (match as any).foundReport?.itemName || report.itemName;
+          match.foundReport?.itemName || report.itemName;
         const scorePct = Math.round(match.similarityScore);
 
         if (lostReportOwner) {
@@ -115,7 +120,7 @@ export class ReportService {
             type: NotificationType.MATCH_FOUND,
             title: `High Confidence Match Found (${scorePct}%)`,
             message: `A found item "${foundItemName}" matches your lost "${lostItemName}" with ${scorePct}% similarity.`,
-            link: `/items/${(match as any).lostReport?.id || report.id}`,
+            link: `/items/${match.lostReport?.id || report.id}`,
           });
         }
 
@@ -125,7 +130,7 @@ export class ReportService {
             type: NotificationType.MATCH_FOUND,
             title: `High Confidence Match Found (${scorePct}%)`,
             message: `A lost report for "${lostItemName}" matches your found "${foundItemName}" with ${scorePct}% similarity.`,
-            link: `/items/${(match as any).foundReport?.id || report.id}`,
+            link: `/items/${match.foundReport?.id || report.id}`,
           });
         }
       }
@@ -307,7 +312,11 @@ export class ReportService {
       updated.status !== ReportStatus.RESOLVED &&
       updated.status !== ReportStatus.CLOSED
     ) {
-      await MatchingService.runMatchingForReport(updated.id);
+      const settings = await SettingsService.getSettings();
+      await MatchingService.runMatchingForReport(
+        updated.id,
+        settings.MIN_MATCH_SCORE_TO_STORE,
+      );
     }
 
     await AuditService.logSafely({

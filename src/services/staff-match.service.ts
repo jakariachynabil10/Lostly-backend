@@ -11,6 +11,7 @@ import { AppError } from "../middleware/error.middleware";
 import { AuditService } from "./audit.service";
 import { maskEmail } from "../utils/mask-email";
 import { calculateReportSimilarity } from "../utils/similarity";
+import { SettingsService } from "./settings.service";
 
 const nonMatchableReportStatuses: ReportStatus[] = [
   ReportStatus.REJECTED,
@@ -156,6 +157,7 @@ export class StaffMatchService {
     reason: string,
     ip?: string,
   ) {
+    const settings = await SettingsService.getSettings();
     return prisma.$transaction(async (tx) => {
       const report = await tx.itemReport.findUnique({
         where: { id: reportId },
@@ -206,7 +208,7 @@ export class StaffMatchService {
             imageUrl: foundReport.imageUrl,
           },
         );
-        if (result.similarityScore < 60) continue;
+        if (result.similarityScore < settings.MIN_MATCH_SCORE_TO_STORE) continue;
 
         const matchingFactors: Prisma.InputJsonArray =
           result.matchingFactors.map((factor): Prisma.InputJsonObject => ({
