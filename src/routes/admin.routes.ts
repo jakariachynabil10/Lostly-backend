@@ -22,11 +22,18 @@ import {
   recomputeMatchesSchema,
   staffMatchParamsSchema,
 } from "../validators/staff-match.validator";
+import { AnalyticsController } from "../controllers/analytics.controller";
+import { analyticsQuerySchema } from "../validators/analytics.validator";
 
 const router = Router();
 
 router.use(authMiddleware, requireRole(UserRole.ADMIN));
 router.get("/stats", StaffController.getAdminStats);
+router.get(
+  "/analytics",
+  validateRequest(analyticsQuerySchema, "query"),
+  AnalyticsController.get,
+);
 router.patch(
   "/matches/:id",
   validateRequest(staffMatchParamsSchema, "params"),
