@@ -1,6 +1,11 @@
 import { prisma } from "../prisma";
 import { calculateReportSimilarity } from "../utils/similarity";
 import {
+  defaultImageSimilarityService,
+  ImageComparisonResult,
+  ImageSimilarityProvider,
+} from "./image-similarity.service";
+import {
   ClaimStatus,
   MatchStatus,
   ReportType,
@@ -16,8 +21,35 @@ type MatchWithReportSummaries = Prisma.MatchGetPayload<{
   };
 }>;
 
+async function resolveImageComparison(
+  provider: ImageSimilarityProvider,
+  lostImageUrl?: string | null,
+  foundImageUrl?: string | null,
+): Promise<ImageComparisonResult> {
+  if (provider.compareWithDetails) {
+    return provider.compareWithDetails(lostImageUrl, foundImageUrl);
+  }
+  const score = await provider.compare(lostImageUrl, foundImageUrl);
+  if (score === null) {
+    return defaultImageSimilarityService.compareWithDetails(
+      lostImageUrl,
+      foundImageUrl,
+    );
+  }
+  const clamped = Math.min(1, Math.max(0, score));
+  return {
+    score: clamped,
+    matched: clamped >= 0.7,
+    details: "Image similarity provider score",
+  };
+}
+
 export class MatchingService {
-  static async runMatchingForReport(reportId: string, minimumScoreToStore = 60) {
+  static async runMatchingForReport(
+    reportId: string,
+    minimumScoreToStore = 60,
+    imageSimilarity: ImageSimilarityProvider = defaultImageSimilarityService,
+  ) {
     const report = await prisma.itemReport.findUnique({
       where: { id: reportId },
       include: { category: true },
@@ -55,6 +87,12 @@ export class MatchingService {
       const lostReport = report.type === ReportType.LOST ? report : candidate;
       const foundReport = report.type === ReportType.FOUND ? report : candidate;
 
+      const imageComparison = await resolveImageComparison(
+        imageSimilarity,
+        lostReport.imageUrl,
+        foundReport.imageUrl,
+      );
+
       const result = calculateReportSimilarity(
         {
           itemName: lostReport.itemName,
@@ -80,6 +118,7 @@ export class MatchingService {
           date: foundReport.date,
           imageUrl: foundReport.imageUrl,
         },
+        { imageComparison },
       );
 
       // Threshold: >= 60% is considered a possible/strong match
