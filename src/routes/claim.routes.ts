@@ -25,6 +25,21 @@ const claimCreationLimiter = rateLimit({
   },
 });
 
+const claimFlagLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 15,
+  skip: (req) => req.body?.action !== "flag",
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  handler: (_req, res) => {
+    res.status(429).json({
+      success: false,
+      message: "Too many claim flag attempts. Please try again later.",
+      errors: [],
+    });
+  },
+});
+
 router.use(authMiddleware);
 
 router.post(
@@ -45,6 +60,7 @@ router.get(
 );
 router.patch(
   "/:id",
+  claimFlagLimiter,
   validateRequest(claimIdParamSchema, "params"),
   validateRequest(claimActionSchema),
   ClaimController.update,

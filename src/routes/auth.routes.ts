@@ -65,6 +65,30 @@ const forgotPasswordEmailLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+const refreshLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  message: {
+    success: false,
+    message: "Too many token refresh attempts. Please try again later.",
+    errors: [],
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const resetPasswordLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: {
+    success: false,
+    message: "Too many password reset attempts. Please try again later.",
+    errors: [],
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 router.post(
   "/register",
   authLimiter,
@@ -103,12 +127,14 @@ router.post(
 
 router.post(
   "/reset-password",
+  resetPasswordLimiter,
   validateRequest(resetPasswordSchema),
   AuthController.resetPassword,
 );
 
 router.post(
   "/refresh",
+  refreshLimiter,
   validateRequest(refreshTokenSchema),
   AuthController.refresh,
 );

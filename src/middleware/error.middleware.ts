@@ -57,11 +57,15 @@ export function errorHandler(
             : err.message || "Internal server error";
 
   if (isOtherUniqueViolation) {
-    console.warn("Unique constraint conflict:", {
-      code: err.code,
-      target: meta?.target,
-      constraint: meta?.constraint,
-    });
+    if (process.env.NODE_ENV === "production") {
+      console.warn("Unique constraint conflict:", { code: err.code });
+    } else {
+      console.warn("Unique constraint conflict:", {
+        code: err.code,
+        target: meta?.target,
+        constraint: meta?.constraint,
+      });
+    }
   }
 
   if (

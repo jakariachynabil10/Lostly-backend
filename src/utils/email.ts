@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import { resolveEmailProvider } from "../config/env";
+import { maskEmail } from "./mask-email";
 
 export interface SendEmailOptions {
   to: string;
@@ -123,7 +124,7 @@ export async function sendEmailSafely(options: SendEmailOptions): Promise<void> 
   const provider = resolveEmailProvider(process.env);
   if (provider === "console") {
     console.log(
-      `[Email Preview to: ${options.to}] Subject: ${options.subject}\nBody:\n${options.text}`,
+      `[Email Preview to: ${maskEmail(options.to)}] Subject: ${options.subject}\nBody:\n${options.text}`,
     );
     return;
   }
