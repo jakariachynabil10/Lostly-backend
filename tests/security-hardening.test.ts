@@ -7,6 +7,10 @@ import { maskEmail } from "../src/utils/mask-email";
 import { ENV } from "../src/config/env";
 
 describe("Phase 5B Item 1: Security Hardening", () => {
+  it("reports readiness through /api/ready", async () => {
+    const readyRes = await request(app).get("/api/ready");
+    expect([200, 503]).toContain(readyRes.status);
+  });
   it("allows configured CORS origins and rejects unknown origins without wildcard", async () => {
     const origins = getAllowedCorsOrigins(
       "https://lostly.example.com",

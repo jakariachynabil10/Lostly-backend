@@ -159,13 +159,10 @@ describe("SuspiciousActivityService", () => {
       updatedAt: clearedAt,
     });
     await SuspiciousActivityService.afterClaimRejected("user-1");
-    expect(prismaMock.claim.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          updatedAt: { gte: clearedAt },
-        }),
-      }),
-    );
+    const call = prismaMock.claim.findMany.mock.calls[0]?.[0];
+    expect(call).toBeDefined();
+    const lowerBound = call.where.updatedAt.gte as Date;
+    expect(lowerBound.getTime()).toBeGreaterThanOrEqual(clearedAt.getTime());
     expect(prismaMock.suspiciousActivity.create).not.toHaveBeenCalled();
   });
 

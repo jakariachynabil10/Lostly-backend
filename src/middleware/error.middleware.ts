@@ -4,8 +4,17 @@ export interface AppError extends Error {
   statusCode?: number;
   code?: string;
   responseCode?: string;
-  errors?: any;
+  errors?: unknown[];
   retryAfterSeconds?: number;
+}
+
+interface PrismaErrorMeta {
+  target?: string | string[];
+  constraint?: string;
+}
+
+interface PrismaErrorLike extends AppError {
+  meta?: PrismaErrorMeta;
 }
 
 export function errorHandler(
@@ -14,7 +23,7 @@ export function errorHandler(
   res: Response,
   _next: NextFunction,
 ): void {
-  const meta = (err as any).meta;
+  const meta = (err as PrismaErrorLike).meta;
   const target = meta?.target;
   const isActiveClaimDuplicate =
     err.code === "P2002" &&
