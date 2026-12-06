@@ -51,11 +51,12 @@ router.post(
 router.put(
   "/:id",
   authMiddleware,
+  reportWriteLimiter,
   validateRequest(updateReportSchema),
   ReportController.update
 );
 
 // Delete report (requires auth, owner checked in service)
-router.delete("/:id", authMiddleware, ReportController.delete);
+router.delete("/:id", authMiddleware, reportWriteLimiter, ReportController.delete);
 
 export default router;

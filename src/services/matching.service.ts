@@ -67,12 +67,15 @@ export class MatchingService {
     const oppositeType =
       report.type === ReportType.LOST ? ReportType.FOUND : ReportType.LOST;
 
-    // Fetch candidate reports of opposite type
+    // Fetch only the newest 500 eligible opposite reports.
     const candidates = await prisma.itemReport.findMany({
       where: {
         type: oppositeType,
-        status: { in: [ReportStatus.ACTIVE, ReportStatus.MATCH_FOUND] },
+        status: ReportStatus.ACTIVE,
+        userId: { not: report.userId },
       },
+      orderBy: { createdAt: "desc" },
+      take: 500,
       include: {
         category: true,
         user: {
