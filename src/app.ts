@@ -5,6 +5,9 @@ import path from "path";
 import apiRoutes from "./routes";
 import { errorHandler } from "./middleware/error.middleware";
 import { ENV } from "./config/env";
+import { prisma } from "./prisma";
+import { productionRequestLogger } from "./middleware/request-logger.middleware";
+import rateLimit from "express-rate-limit";
 
 export const app = express();
 
@@ -64,6 +67,22 @@ app.use(
 app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 
+const writeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 100,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  skip: (req) => !["POST", "PUT", "PATCH", "DELETE"].includes(req.method),
+  message: {
+    success: false,
+    message: "Too many write requests. Please try again later.",
+    errors: [],
+  },
+});
+app.use(writeLimiter);
+
+app.use(productionRequestLogger);
+
 // Static uploads serving
 const uploadsDir = path.resolve(__dirname, "../uploads");
 app.use("/uploads", express.static(uploadsDir));
@@ -75,6 +94,15 @@ app.get("/api/health", (_req, res) => {
     timestamp: new Date().toISOString(),
     version: "1.0.0",
   });
+});
+
+app.get("/api/ready", async (_req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ status: "ready", database: "connected" });
+  } catch {
+    res.status(503).json({ status: "not_ready", database: "disconnected" });
+  }
 });
 
 // Mount API routes

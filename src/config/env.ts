@@ -89,6 +89,16 @@ export function validateEnvironment(env: NodeJS.ProcessEnv = process.env): void 
         `Invalid production configuration for: ${errors.join(", ")}`,
       );
     }
+    if (!/^https:\/\//i.test(env.FRONTEND_URL || "")) {
+      throw new Error("FRONTEND_URL must use https in production");
+    }
+    if ((env.CORS_ORIGINS || "").split(",").some((origin) => origin.trim() === "*")) {
+      throw new Error("CORS_ORIGINS must not contain * in production");
+    }
+    const provider = resolveEmailProvider(env);
+    if (provider !== "resend" && provider !== "smtp") {
+      throw new Error("A configured email provider (RESEND or SMTP) is required in production");
+    }
     return;
   }
 

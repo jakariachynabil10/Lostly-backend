@@ -15,6 +15,12 @@ function validEnvironment(): NodeJS.ProcessEnv {
     JWT_ACCESS_SECRET: "jwt-access-secret-with-more-than-32-characters",
     JWT_REFRESH_SECRET: "jwt-refresh-secret-with-more-than-32-characters",
     DATABASE_URL: "postgresql://localhost:5432/lostly_test",
+    FRONTEND_URL: "https://lostly.example.test",
+    CORS_ORIGINS: "https://lostly.example.test",
+    EMAIL_PROVIDER: "smtp",
+    SMTP_HOST: "smtp.example.test",
+    SMTP_USER: "smtp@example.test",
+    SMTP_PASS: "placeholder-smtp-password",
   };
 }
 
@@ -87,6 +93,7 @@ describe("validateEnvironment", () => {
     const env = validEnvironment();
     env.NODE_ENV = "production";
     env.SMTP_HOST = "smtp.gmail.com";
+    delete env.SMTP_USER;
     env.SMTP_PASS = "private-app-password";
     const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
 
