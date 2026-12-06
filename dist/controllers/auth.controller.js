@@ -5,14 +5,50 @@ const auth_service_1 = require("../services/auth.service");
 class AuthController {
     static async register(req, res, next) {
         try {
-            const result = await auth_service_1.AuthService.register(req.body);
+            const result = await auth_service_1.AuthService.register(req.body, req.ip);
             res.status(201).json({
                 success: true,
-                message: "Account created successfully",
+                message: "Verification code sent",
                 data: result,
             });
         }
         catch (error) {
+            next(error);
+        }
+    }
+    static async verifyEmail(req, res, next) {
+        try {
+            const result = await auth_service_1.AuthService.verifyEmail(req.body);
+            res.json({
+                success: true,
+                message: "Email verified successfully",
+                data: result,
+            });
+        }
+        catch (error) {
+            next(error);
+        }
+    }
+    static async resendVerification(req, res, next) {
+        try {
+            const result = await auth_service_1.AuthService.resendVerification(req.body.email);
+            res.status(200).json({
+                success: true,
+                message: "If an account exists, a verification code has been sent.",
+                data: result,
+            });
+        }
+        catch (error) {
+            if (error.statusCode === 429) {
+                res.status(429).json({
+                    success: false,
+                    message: error.message || "Please wait before requesting a new code.",
+                    code: error.code,
+                    retryAfterSeconds: error.retryAfterSeconds ?? 60,
+                    errors: [],
+                });
+                return;
+            }
             next(error);
         }
     }
@@ -86,6 +122,28 @@ class AuthController {
                 success: true,
                 message: "Profile updated successfully",
                 data: updated,
+            });
+        }
+        catch (error) {
+            next(error);
+        }
+    }
+    static async forgotPassword(req, res, next) {
+        try {
+            const result = await auth_service_1.AuthService.requestPasswordReset(req.body.email);
+            res.status(200).json(result);
+        }
+        catch (error) {
+            next(error);
+        }
+    }
+    static async resetPassword(req, res, next) {
+        try {
+            const result = await auth_service_1.AuthService.resetPassword(req.body);
+            res.status(200).json({
+                success: true,
+                message: result.message,
+                data: {},
             });
         }
         catch (error) {

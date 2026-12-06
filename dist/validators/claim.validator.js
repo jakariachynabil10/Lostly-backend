@@ -15,6 +15,15 @@ exports.getClaimsQuerySchema = zod_1.z.object({
     page: zod_1.z.coerce.number().int().min(1).default(1),
 });
 exports.claimActionSchema = zod_1.z.object({
-    action: zod_1.z.enum(["approve", "reject", "cancel", "complete"]),
+    action: zod_1.z.enum(["approve", "reject", "cancel", "complete", "flag"]),
     reviewNotes: zod_1.z.string().trim().max(1000).optional(),
+    reason: zod_1.z.string().trim().max(1000).optional(),
+}).superRefine((value, ctx) => {
+    if (value.action === "flag" && (!value.reason || value.reason.length < 3)) {
+        ctx.addIssue({
+            code: zod_1.z.ZodIssueCode.custom,
+            message: "A flag reason is required",
+            path: ["reason"],
+        });
+    }
 });

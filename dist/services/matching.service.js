@@ -3,25 +3,46 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.MatchingService = void 0;
 const prisma_1 = require("../prisma");
 const similarity_1 = require("../utils/similarity");
+const image_similarity_service_1 = require("./image-similarity.service");
 const client_1 = require("@prisma/client");
+const audit_service_1 = require("./audit.service");
+async function resolveImageComparison(provider, lostImageUrl, foundImageUrl) {
+    if (provider.compareWithDetails) {
+        return provider.compareWithDetails(lostImageUrl, foundImageUrl);
+    }
+    const score = await provider.compare(lostImageUrl, foundImageUrl);
+    if (score === null) {
+        return image_similarity_service_1.defaultImageSimilarityService.compareWithDetails(lostImageUrl, foundImageUrl);
+    }
+    const clamped = Math.min(1, Math.max(0, score));
+    return {
+        score: clamped,
+        matched: clamped >= 0.7,
+        details: "Image similarity provider score",
+    };
+}
 class MatchingService {
-    static async runMatchingForReport(reportId) {
+    static async runMatchingForReport(reportId, minimumScoreToStore = 60, imageSimilarity = image_similarity_service_1.defaultImageSimilarityService) {
         const report = await prisma_1.prisma.itemReport.findUnique({
             where: { id: reportId },
             include: { category: true },
         });
         if (!report ||
+            report.status === client_1.ReportStatus.REJECTED ||
             report.status === client_1.ReportStatus.RESOLVED ||
             report.status === client_1.ReportStatus.CLOSED) {
             return [];
         }
         const oppositeType = report.type === client_1.ReportType.LOST ? client_1.ReportType.FOUND : client_1.ReportType.LOST;
-        // Fetch candidate reports of opposite type
+        // Fetch only the newest 500 eligible opposite reports.
         const candidates = await prisma_1.prisma.itemReport.findMany({
             where: {
                 type: oppositeType,
-                status: { in: [client_1.ReportStatus.ACTIVE, client_1.ReportStatus.MATCH_FOUND] },
+                status: client_1.ReportStatus.ACTIVE,
+                userId: { not: report.userId },
             },
+            orderBy: { createdAt: "desc" },
+            take: 500,
             include: {
                 category: true,
                 user: {
@@ -33,6 +54,7 @@ class MatchingService {
         for (const candidate of candidates) {
             const lostReport = report.type === client_1.ReportType.LOST ? report : candidate;
             const foundReport = report.type === client_1.ReportType.FOUND ? report : candidate;
+            const imageComparison = await resolveImageComparison(imageSimilarity, lostReport.imageUrl, foundReport.imageUrl);
             const result = (0, similarity_1.calculateReportSimilarity)({
                 itemName: lostReport.itemName,
                 categoryId: lostReport.categoryId,
@@ -55,9 +77,18 @@ class MatchingService {
                 location: foundReport.location,
                 date: foundReport.date,
                 imageUrl: foundReport.imageUrl,
-            });
+            }, { imageComparison });
             // Threshold: >= 60% is considered a possible/strong match
-            if (result.similarityScore >= 60) {
+            if (result.similarityScore >= minimumScoreToStore) {
+                const existingMatch = await prisma_1.prisma.match.findUnique({
+                    where: {
+                        lostReportId_foundReportId: {
+                            lostReportId: lostReport.id,
+                            foundReportId: foundReport.id,
+                        },
+                    },
+                    select: { id: true },
+                });
                 const savedMatch = await prisma_1.prisma.match.upsert({
                     where: {
                         lostReportId_foundReportId: {
@@ -80,6 +111,19 @@ class MatchingService {
                         foundReport: { select: { id: true, userId: true, itemName: true } },
                     },
                 });
+                if (!existingMatch) {
+                    await audit_service_1.AuditService.logSafely({
+                        actorId: report.userId,
+                        action: "MATCH_CREATED",
+                        targetType: "MATCH",
+                        targetId: savedMatch.id,
+                        description: "Match created",
+                        metadata: {
+                            lostReportId: lostReport.id,
+                            foundReportId: foundReport.id,
+                        },
+                    });
+                }
                 // Update status of reports if still ACTIVE
                 if (lostReport.status === client_1.ReportStatus.ACTIVE) {
                     await prisma_1.prisma.itemReport.update({
@@ -101,7 +145,10 @@ class MatchingService {
     static async getMatchesForReport(reportId, userId) {
         const matches = await prisma_1.prisma.match.findMany({
             where: {
+                status: client_1.MatchStatus.ACTIVE,
                 OR: [{ lostReportId: reportId }, { foundReportId: reportId }],
+                lostReport: { status: { not: client_1.ReportStatus.REJECTED } },
+                foundReport: { status: { not: client_1.ReportStatus.REJECTED } },
             },
             include: {
                 lostReport: {
@@ -167,7 +214,11 @@ class MatchingService {
     static async getUserMatches(userId) {
         const matches = await prisma_1.prisma.match.findMany({
             where: {
-                OR: [{ lostReport: { userId } }, { foundReport: { userId } }],
+                status: client_1.MatchStatus.ACTIVE,
+                OR: [
+                    { lostReport: { userId, status: { not: client_1.ReportStatus.REJECTED } } },
+                    { foundReport: { userId, status: { not: client_1.ReportStatus.REJECTED } } },
+                ],
             },
             include: {
                 lostReport: {

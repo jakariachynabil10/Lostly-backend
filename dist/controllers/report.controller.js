@@ -12,7 +12,7 @@ class ReportController {
                     .json({ success: false, message: "Unauthorized", errors: [] });
                 return;
             }
-            const result = await report_service_1.ReportService.createReport(req.user.id, req.body);
+            const result = await report_service_1.ReportService.createReport(req.user.id, req.body, req.ip);
             res.status(201).json({
                 success: true,
                 message: "Report submitted successfully",
@@ -94,7 +94,7 @@ class ReportController {
                 return;
             }
             const { id } = req.params;
-            const updated = await report_service_1.ReportService.updateReport(id, req.user.id, req.body);
+            const updated = await report_service_1.ReportService.updateReport(id, req.user.id, req.body, req.ip);
             res.json({
                 success: true,
                 message: "Report updated successfully",
@@ -114,7 +114,7 @@ class ReportController {
                 return;
             }
             const { id } = req.params;
-            await report_service_1.ReportService.deleteReport(id, req.user.id);
+            await report_service_1.ReportService.deleteReport(id, req.user.id, req.ip);
             res.json({
                 success: true,
                 message: "Report deleted successfully",

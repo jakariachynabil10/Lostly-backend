@@ -10,6 +10,7 @@ exports.compareDates = compareDates;
 exports.compareDescriptions = compareDescriptions;
 exports.compareImages = compareImages;
 exports.calculateReportSimilarity = calculateReportSimilarity;
+const image_similarity_service_1 = require("../services/image-similarity.service");
 // Standard stop words for token comparison
 const STOP_WORDS = new Set([
     "a", "an", "the", "and", "or", "in", "on", "at", "to", "for", "with",
@@ -279,28 +280,9 @@ function compareDescriptions(desc1, desc2, extra1, extra2) {
     };
 }
 function compareImages(img1, img2) {
-    // If both have images, provide baseline image comparison score (Phase 1 provides extensible heuristic)
-    if (img1 && img2) {
-        return {
-            score: 0.8,
-            matched: true,
-            details: "Both reports include photo verification",
-        };
-    }
-    if (img1 || img2) {
-        return {
-            score: 0.5,
-            matched: false,
-            details: "Photo provided for one item",
-        };
-    }
-    return {
-        score: 0.3,
-        matched: false,
-        details: "No photos uploaded",
-    };
+    return image_similarity_service_1.defaultImageSimilarityService.compareWithDetails(img1, img2);
 }
-function calculateReportSimilarity(lostReport, foundReport) {
+function calculateReportSimilarity(lostReport, foundReport, options) {
     const factors = [];
     // 1. Category (Weight: 10)
     const categoryMatched = lostReport.categoryId === foundReport.categoryId;
@@ -376,7 +358,8 @@ function calculateReportSimilarity(lostReport, foundReport) {
         details: descComp.details,
     });
     // 8. Visual / Image Match (Weight: 10)
-    const imgComp = compareImages(lostReport.imageUrl, foundReport.imageUrl);
+    const imgComp = options?.imageComparison ??
+        compareImages(lostReport.imageUrl, foundReport.imageUrl);
     factors.push({
         factor: "Visual Media",
         weight: 10,
