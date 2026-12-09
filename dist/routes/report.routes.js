@@ -33,7 +33,7 @@ router.get("/:id", auth_middleware_1.optionalAuthMiddleware, report_controller_1
 // Create report (requires auth)
 router.post("/", auth_middleware_1.authMiddleware, reportWriteLimiter, (0, validate_middleware_1.validateRequest)(report_validator_1.createReportSchema), report_controller_1.ReportController.create);
 // Update report (requires auth, owner checked in service)
-router.put("/:id", auth_middleware_1.authMiddleware, (0, validate_middleware_1.validateRequest)(report_validator_1.updateReportSchema), report_controller_1.ReportController.update);
+router.put("/:id", auth_middleware_1.authMiddleware, reportWriteLimiter, (0, validate_middleware_1.validateRequest)(report_validator_1.updateReportSchema), report_controller_1.ReportController.update);
 // Delete report (requires auth, owner checked in service)
-router.delete("/:id", auth_middleware_1.authMiddleware, report_controller_1.ReportController.delete);
+router.delete("/:id", auth_middleware_1.authMiddleware, reportWriteLimiter, report_controller_1.ReportController.delete);
 exports.default = router;

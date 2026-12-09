@@ -14,6 +14,7 @@ const error_middleware_1 = require("./middleware/error.middleware");
 const env_1 = require("./config/env");
 const prisma_1 = require("./prisma");
 const request_logger_middleware_1 = require("./middleware/request-logger.middleware");
+const express_rate_limit_1 = __importDefault(require("express-rate-limit"));
 exports.app = (0, express_1.default)();
 function parseTrustProxy(value) {
     const trimmed = value.trim();
@@ -61,6 +62,19 @@ exports.app.use((0, cors_1.default)({
 // Body parser
 exports.app.use(express_1.default.json({ limit: "1mb" }));
 exports.app.use(express_1.default.urlencoded({ extended: true, limit: "1mb" }));
+const writeLimiter = (0, express_rate_limit_1.default)({
+    windowMs: 15 * 60 * 1000,
+    limit: 100,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    skip: (req) => !["POST", "PUT", "PATCH", "DELETE"].includes(req.method),
+    message: {
+        success: false,
+        message: "Too many write requests. Please try again later.",
+        errors: [],
+    },
+});
+exports.app.use(writeLimiter);
 exports.app.use(request_logger_middleware_1.productionRequestLogger);
 // Static uploads serving
 const uploadsDir = path_1.default.resolve(__dirname, "../uploads");
