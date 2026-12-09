@@ -37,7 +37,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx tsc --noEmit
-      - run: npm test
       - run: npx prisma validate
       - run: npx prisma migrate deploy
+      - run: npm test
       - run: npm run build
