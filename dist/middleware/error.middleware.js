@@ -17,22 +17,55 @@ function errorHandler(err, _req, res, _next) {
         (String(meta?.constraint || "").includes("VerificationAnswer_questionId_key") ||
             targetFields.includes("VerificationAnswer_questionId_key") ||
             targetFields === "questionId");
-    const statusCode = isActiveClaimDuplicate || isAnsweredQuestionDuplicate
+    const isOtherUniqueViolation = err.code === "P2002" &&
+        !isActiveClaimDuplicate &&
+        !isAnsweredQuestionDuplicate;
+    const statusCode = isActiveClaimDuplicate || isAnsweredQuestionDuplicate || isOtherUniqueViolation
         ? 409
         : err.statusCode || 500;
-    const message = statusCode >= 500
-        ? "Internal server error"
-        : isActiveClaimDuplicate
-            ? "You already have an active claim for this match."
-            : isAnsweredQuestionDuplicate
-                ? "This question has already been answered."
-                : err.message || "Internal server error";
-    if (statusCode >= 500) {
+    const message = statusCode === 503 && err.code === "EMAIL_DELIVERY_UNAVAILABLE"
+        ? err.message
+        : statusCode >= 500
+            ? "Internal server error"
+            : isActiveClaimDuplicate
+                ? "You already have an active claim for this match."
+                : isAnsweredQuestionDuplicate
+                    ? "This question has already been answered."
+                    : isOtherUniqueViolation
+                        ? "A conflicting record already exists."
+                        : err.message || "Internal server error";
+    if (isOtherUniqueViolation) {
+        if (process.env.NODE_ENV === "production") {
+            console.warn("Unique constraint conflict:", { code: err.code });
+        }
+        else {
+            console.warn("Unique constraint conflict:", {
+                code: err.code,
+                target: meta?.target,
+                constraint: meta?.constraint,
+            });
+        }
+    }
+    if (statusCode >= 500 &&
+        err.code !== "EMAIL_DELIVERY_UNAVAILABLE") {
         console.error("Unhandled request error:", { statusCode, code: err.code });
     }
-    res.status(statusCode).json({
+    const response = {
         success: false,
         message,
+        ...(err.responseCode && statusCode < 500
+            ? { code: err.responseCode }
+            : {}),
         errors: Array.isArray(err.errors) ? err.errors : [],
-    });
+    };
+    if (err.code === "EMAIL_NOT_VERIFIED" ||
+        err.code === "EMAIL_DELIVERY_UNAVAILABLE" ||
+        err.code === "RATE_LIMITED" ||
+        err.code === "TOO_MANY_ATTEMPTS") {
+        response.code = err.code;
+    }
+    if (err.retryAfterSeconds !== undefined) {
+        response.retryAfterSeconds = err.retryAfterSeconds;
+    }
+    res.status(statusCode).json(response);
 }

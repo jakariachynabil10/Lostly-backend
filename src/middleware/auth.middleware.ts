@@ -25,8 +25,8 @@ export async function authMiddleware(
   let payload;
   try {
     payload = verifyAccessToken(token);
-  } catch (error: any) {
-    if (error.name === "TokenExpiredError") {
+  } catch (error: unknown) {
+    if (error instanceof Error && error.name === "TokenExpiredError") {
       res.status(401).json({
         success: false,
         message: "Session token has expired. Please refresh token.",

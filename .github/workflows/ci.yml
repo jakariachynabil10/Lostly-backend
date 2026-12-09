@@ -1,0 +1,43 @@
+name: Backend CI
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: lostly_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/lostly_test?schema=public
+      JWT_ACCESS_SECRET: placeholder_access_secret_at_least_32_characters
+      JWT_REFRESH_SECRET: placeholder_refresh_secret_at_least_32_characters
+      EMAIL_CODE_SECRET: placeholder_email_secret_at_least_32_characters
+      FRONTEND_URL: http://localhost:3000
+      CORS_ORIGINS: http://localhost:3000
+      TRUST_PROXY: false
+      EMAIL_PROVIDER: console
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx prisma validate
+      - run: npx prisma migrate deploy
+      - run: npm test
+      - run: npm run build

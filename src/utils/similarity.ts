@@ -1,4 +1,8 @@
 import { MatchFactor, MatchResult } from "../types";
+import {
+  defaultImageSimilarityService,
+  ImageComparisonResult,
+} from "../services/image-similarity.service";
 
 // Standard stop words for token comparison
 const STOP_WORDS = new Set([
@@ -316,26 +320,7 @@ export function compareImages(
   img1?: string | null,
   img2?: string | null
 ): { score: number; matched: boolean; details: string } {
-  // If both have images, provide baseline image comparison score (Phase 1 provides extensible heuristic)
-  if (img1 && img2) {
-    return {
-      score: 0.8,
-      matched: true,
-      details: "Both reports include photo verification",
-    };
-  }
-  if (img1 || img2) {
-    return {
-      score: 0.5,
-      matched: false,
-      details: "Photo provided for one item",
-    };
-  }
-  return {
-    score: 0.3,
-    matched: false,
-    details: "No photos uploaded",
-  };
+  return defaultImageSimilarityService.compareWithDetails(img1, img2);
 }
 
 export function calculateReportSimilarity(
@@ -362,6 +347,9 @@ export function calculateReportSimilarity(
     location: string;
     date: Date;
     imageUrl?: string | null;
+  },
+  options?: {
+    imageComparison?: ImageComparisonResult;
   }
 ): MatchResult {
   const factors: MatchFactor[] = [];
@@ -455,7 +443,9 @@ export function calculateReportSimilarity(
   });
 
   // 8. Visual / Image Match (Weight: 10)
-  const imgComp = compareImages(lostReport.imageUrl, foundReport.imageUrl);
+  const imgComp =
+    options?.imageComparison ??
+    compareImages(lostReport.imageUrl, foundReport.imageUrl);
   factors.push({
     factor: "Visual Media",
     weight: 10,

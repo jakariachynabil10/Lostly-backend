@@ -7,7 +7,7 @@ const validate_middleware_1 = require("../middleware/validate.middleware");
 const notification_validator_1 = require("../validators/notification.validator");
 const router = (0, express_1.Router)();
 router.use(auth_middleware_1.authMiddleware);
-router.get("/", notification_controller_1.NotificationController.getNotifications);
+router.get("/", (0, validate_middleware_1.validateRequest)(notification_validator_1.getNotificationsQuerySchema, "query"), notification_controller_1.NotificationController.getNotifications);
 router.get("/unread-count", notification_controller_1.NotificationController.getUnreadCount);
 router.patch("/read-all", notification_controller_1.NotificationController.markAllAsRead);
 router.patch("/:id/read", (0, validate_middleware_1.validateRequest)(notification_validator_1.notificationIdParamSchema, "params"), notification_controller_1.NotificationController.markAsRead);

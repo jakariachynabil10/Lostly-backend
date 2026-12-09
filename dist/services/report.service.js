@@ -5,12 +5,23 @@ const prisma_1 = require("../prisma");
 const client_1 = require("@prisma/client");
 const matching_service_1 = require("./matching.service");
 const notification_service_1 = require("./notification.service");
+const audit_service_1 = require("./audit.service");
+const settings_service_1 = require("./settings.service");
 class ReportService {
-    static async createReport(userId, data) {
+    static async createReport(userId, data, ip) {
+        const user = await prisma_1.prisma.user.findUnique({
+            where: { id: userId },
+            select: { trustStatus: true },
+        });
+        if (user?.trustStatus === "FRAUD") {
+            const error = new Error("Restricted accounts cannot create reports");
+            error.statusCode = 403;
+            throw error;
+        }
         const category = await prisma_1.prisma.category.findUnique({
             where: { id: data.categoryId },
         });
-        if (!category) {
+        if (!category || !category.isActive) {
             const error = new Error("Invalid category selected");
             error.statusCode = 400;
             throw error;
@@ -39,14 +50,24 @@ class ReportService {
             },
         });
         // Run matching engine asynchronously or synchronously
-        const matches = await matching_service_1.MatchingService.runMatchingForReport(report.id);
+        const settings = await settings_service_1.SettingsService.getSettings();
+        const matches = await matching_service_1.MatchingService.runMatchingForReport(report.id, settings.MIN_MATCH_SCORE_TO_STORE);
+        await audit_service_1.AuditService.logSafely({
+            actorId: userId,
+            action: "REPORT_CREATED",
+            targetType: "REPORT",
+            targetId: report.id,
+            description: "Report created",
+            metadata: { type: report.type, categoryId: report.categoryId },
+            ip,
+        });
         // Notify both lost and found owners for matches of 75% or higher
         for (const match of matches) {
-            if (match.similarityScore >= 75) {
-                const lostReportOwner = match.lostReport?.userId;
-                const foundReportOwner = match.foundReport?.userId;
-                const lostItemName = match.lostReport?.itemName || report.itemName;
-                const foundItemName = match.foundReport?.itemName || report.itemName;
+            if (match.similarityScore >= settings.MATCH_NOTIFY_THRESHOLD) {
+                const lostReportOwner = match.lostReport.userId;
+                const foundReportOwner = match.foundReport.userId;
+                const lostItemName = match.lostReport.itemName;
+                const foundItemName = match.foundReport.itemName;
                 const scorePct = Math.round(match.similarityScore);
                 if (lostReportOwner) {
                     await notification_service_1.NotificationService.createNotification({
@@ -54,7 +75,7 @@ class ReportService {
                         type: client_1.NotificationType.MATCH_FOUND,
                         title: `High Confidence Match Found (${scorePct}%)`,
                         message: `A found item "${foundItemName}" matches your lost "${lostItemName}" with ${scorePct}% similarity.`,
-                        link: `/items/${match.lostReport?.id || report.id}`,
+                        link: `/items/${match.lostReport.id || report.id}`,
                     });
                 }
                 if (foundReportOwner && foundReportOwner !== lostReportOwner) {
@@ -63,7 +84,7 @@ class ReportService {
                         type: client_1.NotificationType.MATCH_FOUND,
                         title: `High Confidence Match Found (${scorePct}%)`,
                         message: `A lost report for "${lostItemName}" matches your found "${foundItemName}" with ${scorePct}% similarity.`,
-                        link: `/items/${match.foundReport?.id || report.id}`,
+                        link: `/items/${match.foundReport.id || report.id}`,
                     });
                 }
             }
@@ -85,7 +106,13 @@ class ReportService {
             where.categoryId = filters.categoryId;
         }
         if (filters.status) {
-            where.status = filters.status;
+            where.status = {
+                equals: filters.status,
+                not: client_1.ReportStatus.REJECTED,
+            };
+        }
+        else {
+            where.status = { not: client_1.ReportStatus.REJECTED };
         }
         if (filters.color) {
             where.color = { contains: filters.color, mode: "insensitive" };
@@ -157,7 +184,7 @@ class ReportService {
                 },
             },
         });
-        if (!report) {
+        if (!report || report.status === client_1.ReportStatus.REJECTED) {
             const error = new Error("Report not found");
             error.statusCode = 404;
             throw error;
@@ -168,7 +195,7 @@ class ReportService {
             matches,
         };
     }
-    static async updateReport(id, userId, data) {
+    static async updateReport(id, userId, data, ip) {
         const existing = await prisma_1.prisma.itemReport.findUnique({
             where: { id },
         });
@@ -217,11 +244,21 @@ class ReportService {
         // Re-run matching after edit if still active or matched
         if (updated.status !== client_1.ReportStatus.RESOLVED &&
             updated.status !== client_1.ReportStatus.CLOSED) {
-            await matching_service_1.MatchingService.runMatchingForReport(updated.id);
+            const settings = await settings_service_1.SettingsService.getSettings();
+            await matching_service_1.MatchingService.runMatchingForReport(updated.id, settings.MIN_MATCH_SCORE_TO_STORE);
         }
+        await audit_service_1.AuditService.logSafely({
+            actorId: userId,
+            action: "REPORT_UPDATED",
+            targetType: "REPORT",
+            targetId: updated.id,
+            description: "Report updated",
+            metadata: {},
+            ip,
+        });
         return updated;
     }
-    static async deleteReport(id, userId) {
+    static async deleteReport(id, userId, ip) {
         const existing = await prisma_1.prisma.itemReport.findUnique({
             where: { id },
         });
@@ -237,6 +274,15 @@ class ReportService {
         }
         await prisma_1.prisma.itemReport.delete({
             where: { id },
+        });
+        await audit_service_1.AuditService.logSafely({
+            actorId: userId,
+            action: "REPORT_DELETED",
+            targetType: "REPORT",
+            targetId: id,
+            description: "Report deleted",
+            metadata: {},
+            ip,
         });
         return { success: true };
     }

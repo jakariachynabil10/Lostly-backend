@@ -12,11 +12,13 @@ import adminRoutes from "./admin.routes";
 import trustRoutes from "./trust.routes";
 import userRoutes from "./user.routes";
 import contactRoutes from "./contact.routes";
+import publicRoutes from "./public.routes";
 
 const router = Router();
 
 router.use("/auth", authRoutes);
 router.use("/contact", contactRoutes);
+router.use("/public", publicRoutes);
 router.use("/users", userRoutes);
 router.use("/categories", categoryRoutes);
 router.use("/reports", reportRoutes);

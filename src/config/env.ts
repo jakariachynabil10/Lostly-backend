@@ -89,6 +89,16 @@ export function validateEnvironment(env: NodeJS.ProcessEnv = process.env): void 
         `Invalid production configuration for: ${errors.join(", ")}`,
       );
     }
+    if (!/^https:\/\//i.test(env.FRONTEND_URL || "")) {
+      throw new Error("FRONTEND_URL must use https in production");
+    }
+    if ((env.CORS_ORIGINS || "").split(",").some((origin) => origin.trim() === "*")) {
+      throw new Error("CORS_ORIGINS must not contain * in production");
+    }
+    const provider = resolveEmailProvider(env);
+    if (provider !== "resend" && provider !== "smtp") {
+      throw new Error("A configured email provider (RESEND or SMTP) is required in production");
+    }
     return;
   }
 
@@ -107,6 +117,8 @@ export const ENV = {
   JWT_ACCESS_EXPIRES_IN: process.env.JWT_ACCESS_EXPIRES_IN || "15m",
   JWT_REFRESH_EXPIRES_IN: process.env.JWT_REFRESH_EXPIRES_IN || "7d",
   FRONTEND_URL: process.env.FRONTEND_URL || "http://localhost:3000",
+  CORS_ORIGINS: process.env.CORS_ORIGINS || "",
+  TRUST_PROXY: process.env.TRUST_PROXY || "",
   EMAIL_CODE_SECRET: process.env.EMAIL_CODE_SECRET || "",
   EMAIL_PROVIDER: process.env.EMAIL_PROVIDER || "",
   EMAIL_FROM: process.env.EMAIL_FROM || "",

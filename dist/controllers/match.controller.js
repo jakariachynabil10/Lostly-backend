@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.MatchController = void 0;
 const matching_service_1 = require("../services/matching.service");
+const settings_service_1 = require("../services/settings.service");
 class MatchController {
     static async getMatchesForReport(req, res, next) {
         try {
@@ -37,7 +38,8 @@ class MatchController {
     static async triggerMatching(req, res, next) {
         try {
             const { reportId } = req.params;
-            const matches = await matching_service_1.MatchingService.runMatchingForReport(reportId);
+            const settings = await settings_service_1.SettingsService.getSettings();
+            const matches = await matching_service_1.MatchingService.runMatchingForReport(reportId, settings.MIN_MATCH_SCORE_TO_STORE);
             res.json({
                 success: true,
                 message: `Matching process completed. Found ${matches.length} matches.`,

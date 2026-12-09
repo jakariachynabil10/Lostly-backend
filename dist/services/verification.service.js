@@ -4,6 +4,8 @@ exports.VerificationService = void 0;
 const client_1 = require("@prisma/client");
 const prisma_1 = require("../prisma");
 const notification_service_1 = require("./notification.service");
+const trust_service_1 = require("./trust.service");
+const suspicious_activity_service_1 = require("./suspicious-activity.service");
 const MAX_QUESTION_LENGTH = 500;
 const MAX_ANSWER_LENGTH = 2000;
 function createError(message, statusCode) {
@@ -77,6 +79,13 @@ class VerificationService {
         return result.createdQuestions;
     }
     static async submitAnswers(claimantId, answers) {
+        const claimant = await prisma_1.prisma.user.findUnique({
+            where: { id: claimantId },
+            select: { trustStatus: true },
+        });
+        if (claimant?.trustStatus === "FRAUD") {
+            throw createError("Restricted accounts cannot submit verification answers", 403);
+        }
         const normalizedAnswers = answers.map((entry) => ({
             questionId: entry.questionId,
             answer: sanitizeText(entry.answer),
@@ -186,10 +195,53 @@ class VerificationService {
         if (answer.question.claim.status !== client_1.ClaimStatus.UNDER_REVIEW) {
             throw createError("Answers can only be reviewed while the claim is UNDER_REVIEW", 400);
         }
-        return prisma_1.prisma.verificationAnswer.update({
-            where: { id: answerId },
-            data: { reviewStatus },
+        if (answer.reviewStatus === reviewStatus) {
+            return answer;
+        }
+        const reviewed = await prisma_1.prisma.$transaction(async (tx) => {
+            const updatedAnswer = await tx.verificationAnswer.update({
+                where: { id: answerId },
+                data: { reviewStatus },
+            });
+            if (reviewStatus === client_1.VerificationReviewStatus.REJECTED) {
+                await tx.failedVerificationAttempt.create({
+                    data: {
+                        userId: answer.claimantId,
+                        claimId: answer.question.claimId,
+                    },
+                });
+            }
+            else if (answer.reviewStatus === client_1.VerificationReviewStatus.REJECTED) {
+                const latestAttempt = await tx.failedVerificationAttempt?.findFirst?.({
+                    where: {
+                        userId: answer.claimantId,
+                        claimId: answer.question.claimId,
+                    },
+                    orderBy: { createdAt: "desc" },
+                });
+                if (latestAttempt) {
+                    await tx.failedVerificationAttempt.delete({
+                        where: { id: latestAttempt.id },
+                    });
+                }
+            }
+            return updatedAnswer;
         });
+        try {
+            if (reviewStatus === client_1.VerificationReviewStatus.ACCEPTED) {
+                await trust_service_1.TrustService.applyEvent(answer.claimantId, "ANSWER_ACCEPTED", {
+                    claimId: answer.question.claimId,
+                    answerId: answer.id,
+                });
+            }
+            else {
+                await suspicious_activity_service_1.SuspiciousActivityService.afterAnswerRejected(answer.claimantId);
+            }
+        }
+        catch (error) {
+            console.warn("[VerificationService] Trust/detection hook failed:", error);
+        }
+        return reviewed;
     }
 }
 exports.VerificationService = VerificationService;

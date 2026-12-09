@@ -213,6 +213,8 @@ model ItemReport {
   @@index([type, status])
   @@index([categoryId])
   @@index([itemName])
+  @@index([type, status, createdAt])
+  @@index([userId, createdAt])
 }
 
 model Match {
@@ -230,6 +232,7 @@ model Match {
   @@unique([lostReportId, foundReportId])
   @@index([lostReportId])
   @@index([foundReportId])
+  @@index([status, similarityScore])
 }
 
 model Claim {
@@ -254,6 +257,8 @@ model Claim {
   @@index([claimantId])
   @@index([finderId])
   @@index([status])
+  @@index([claimantId, createdAt])
+  @@index([finderId, createdAt])
 }
 
 model VerificationQuestion {
@@ -295,6 +300,7 @@ model Notification {
 
   @@index([userId, read])
   @@index([userId])
+  @@index([userId, createdAt])
 }
 
 model UserTrustHistory {
@@ -329,6 +335,7 @@ model SuspiciousActivity {
 
   @@index([userId, status])
   @@index([status, riskLevel])
+  @@index([status, createdAt])
 }
 
 model UserReport {
